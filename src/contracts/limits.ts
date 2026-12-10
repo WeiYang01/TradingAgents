@@ -15,6 +15,8 @@ export const REQUEST_MS = {
   polymarket: 10_000,
   /** Yahoo, every request including its cookie set-up and the answer's body. */
   yahoo: 30_000,
+  /** MAS, each of the two requests for a yields file (the form, then the file). */
+  mas: 30_000,
   /** The model server's model list, asked once for the context window. */
   modelProbe: 5_000,
   /** OpenAI's sign-in endpoints. */

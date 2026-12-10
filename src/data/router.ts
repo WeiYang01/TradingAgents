@@ -16,7 +16,7 @@ import {
   type QuoteBatch,
   type Sourced,
 } from "./capabilities.js";
-import { DataError, type DataErrorKind, LISTING_STATE_CODES } from "./errors.js";
+import { DataError, type DataErrorKind, LISTING_STATE_CODES, OUTSIDE_SCOPE } from "./errors.js";
 import { type ProviderName, ROUTES } from "./routes.js";
 
 /** Kinds after which the next provider is asked. */
@@ -114,18 +114,7 @@ async function call(
 ): Promise<Sourced<unknown>> {
   // The providers that serve this method: one may serve a capability's other methods only.
   const serving = chain.filter((link) => link.implementation[method]);
-  if (!serving.length) {
-    throw new DataError(
-      "not_configured",
-      keyFix?.capabilities.has(capability)
-        ? message("data.needsKey", { capability: CAPABILITY_LABELS[capability], app: keyFix.app })
-        : message("data.notAvailable", { capability: CAPABILITY_LABELS[capability] }),
-      {
-        source: CAPABILITY_LABELS[capability],
-        code: NOTICE.capabilityUnavailable,
-      },
-    );
-  }
+  if (!serving.length) throw unserved(capability, keyFix);
   const signal = (args.at(-1) as { signal?: AbortSignal } | undefined)?.signal;
   const failed: { source: string; error: DataError }[] = [];
   for (const [index, { source, implementation, syncs }] of serving.entries()) {
@@ -138,6 +127,8 @@ async function call(
       if (!(error instanceof DataError) || !NEXT.has(error.kind) || signal?.aborted) {
         throw failed.length && error instanceof DataError ? after(failed, error) : error;
       }
+      // Outside this provider's scope altogether: not a failure, so the answer does not mention it.
+      if (error.kind === "unsupported" && error.details.code === OUTSIDE_SCOPE) continue;
       failed.push({ source, error });
       continue;
     }
@@ -156,6 +147,8 @@ async function call(
         )
       : answer;
   }
+  // Every provider passed it on as outside its scope: none here serves it.
+  if (!failed.length) throw unserved(capability, keyFix);
   // Every provider failed for reasons of its own: all of them are said, the last one's kind decides.
   const last = failed.at(-1) as { source: string; error: DataError };
   if (failed.length === 1) throw last.error;
@@ -237,6 +230,20 @@ function attempt({ source, error }: { source: string; error: DataError }): strin
     ? message("data.listingNotServed")
     : error.message;
   return message("data.attempt", { source, outcome: error.kind, detail });
+}
+
+/** No provider in this setup serves the request: the key that would add it, when one would. */
+function unserved(capability: Capability, keyFix: KeyFix | undefined): DataError {
+  return new DataError(
+    "not_configured",
+    keyFix?.capabilities.has(capability)
+      ? message("data.needsKey", { capability: CAPABILITY_LABELS[capability], app: keyFix.app })
+      : message("data.notAvailable", { capability: CAPABILITY_LABELS[capability] }),
+    {
+      source: CAPABILITY_LABELS[capability],
+      code: NOTICE.capabilityUnavailable,
+    },
+  );
 }
 
 function fellBack(failed: readonly { source: string; error: DataError }[], source: string): string {
