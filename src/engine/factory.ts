@@ -20,6 +20,7 @@ import {
 import { DEFAULT_LIMITS, type Limits, MODEL, SYNC } from "../contracts/limits.js";
 import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.js";
 import { DataError } from "../data/errors.js";
+import { masProvider } from "../data/mas/provider.js";
 import { PolymarketClient } from "../data/polymarket/client.js";
 import { polymarketProvider } from "../data/polymarket/provider.js";
 import { CAPABILITY_LABELS, type KeyFix, type Providers, route } from "../data/router.js";
@@ -257,7 +258,7 @@ export function createEngine(settings: EngineSettings): Engine {
   });
 }
 
-/** The providers a setup has: Tauric with a key; Yahoo and Polymarket need none. */
+/** The providers a setup has: Tauric with a key; Yahoo, Polymarket and MAS need none. */
 export function dataProviders(
   settings: Pick<EngineSettings, "tauricKey" | "fetch">,
   clock: Clock = () => new Date(),
@@ -275,6 +276,7 @@ export function dataProviders(
       : {}),
     yahoo: yahooProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
     polymarket: polymarketProvider(new PolymarketClient(settings.fetch ?? fetch)),
+    mas: masProvider({ now: clock, ...(settings.fetch ? { fetch: settings.fetch } : {}) }),
   };
 }
 

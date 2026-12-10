@@ -83,7 +83,9 @@ export function macroSeriesTool(macro: MacroSeries) {
     description:
       "A macro indicator or reference series (inflation, employment, rates, growth, money, sentiment, housing): its " +
       'latest periods, each value with when it became known. Name it ("CPI", "unemployment rate", ' +
-      '"10-year Treasury yield") or give its key from an earlier answer.',
+      '"10-year Treasury yield") or give its key from an earlier answer. Singapore government securities ' +
+      "yields, daily from MAS, by key: sg.mas.tbill_6m and sg.mas.tbill_1y (T-bills), sg.mas.sgs_2y, _5y, " +
+      "_10y, _15y, _20y, _30y, _50y (bonds).",
     kind: "data",
     parallelSafe: true,
     input: z.object({

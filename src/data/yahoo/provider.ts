@@ -40,6 +40,7 @@ const VENUES: Record<string, { spell: (symbol: string) => string; venues: readon
   XETR: { spell: (s) => `${s}.DE`, venues: ["GER"] },
   XPAR: { spell: (s) => `${s}.PA`, venues: ["PAR"] },
   XASX: { spell: (s) => `${s}.AX`, venues: ["ASX"] },
+  XSES: { spell: (s) => `${s}.SI`, venues: ["SES"] },
 };
 
 function us(symbol: string): string {

@@ -68,6 +68,16 @@ export const instrument = z
     return parsed.kind === "security" && !/^security:/i.test(value) ? parsed.id : instrumentKey(parsed);
   });
 
+/**
+ * An instrument for the tools that also read listings outside the US (quote, price_history): the same
+ * key, described with the venue-qualified form those listings take.
+ */
+export const listedInstrument = instrument.describe(
+  "A US ticker such as AAPL; a listing on another exchange as MIC:SYMBOL, e.g. Singapore XSES:D05 " +
+    "(not D05.SI), Hong Kong XHKG:700, London XLON:VOD; or an instrument key from find_instrument: " +
+    "future:XNYM:CL, fx:EURUSD, crypto:BTC-USDT, series:us.equity_index.sp500",
+);
+
 /** The ticker as the API spells it; a security's instrument key ("security:AAPL") is read as its ticker. */
 export const symbol = z
   .string()

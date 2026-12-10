@@ -7,7 +7,7 @@ import type { Quote, Quotes } from "../data/capabilities.js";
 import { hint } from "./preview.js";
 import { referenceTo } from "./references.js";
 import { defineTool } from "./tool.js";
-import { instrument, instrumentLine, oneLine, provenanceOf, roomIn, shownOf } from "./tool-text.js";
+import { instrumentLine, listedInstrument, oneLine, provenanceOf, roomIn, shownOf } from "./tool-text.js";
 
 const RANGE = z
   .object({ low: z.number().nullable().optional(), high: z.number().nullable().optional() })
@@ -41,13 +41,15 @@ export function quoteTool(quotes: Quotes) {
   return defineTool({
     name: "quote",
     description:
-      "Latest quotes of up to 20 instruments at once: a US-listed security (price, day " +
-      "change, session state, 52-week range, market cap), a futures contract's front month, a currency pair, a " +
-      "crypto pair (24-hour change) or a price series.",
+      "Latest quotes of up to 20 instruments at once: a listed security (price, day change, session state, " +
+      "52-week range, market cap), a futures contract's front month, a currency pair, a crypto pair (24-hour " +
+      "change) or a price series. Securities: US tickers as they are (AAPL); listings on other exchanges as " +
+      "MIC:SYMBOL, e.g. Singapore XSES:D05 (DBS), XSES:C38U, Hong Kong XHKG:700, London XLON:VOD. Try such a " +
+      "key directly rather than giving up on a non-US company; a listing without a quote is said in errors.",
     kind: "data",
     parallelSafe: true,
     input: z.object({
-      symbols: z.array(instrument).min(1).max(20).describe("The instruments, one or several"),
+      symbols: z.array(listedInstrument).min(1).max(20).describe("The instruments, one or several"),
     }),
     output: QUOTES,
     preview: [

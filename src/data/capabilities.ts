@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * What the tools can ask for, one interface per capability, with result types of our own. Providers
- * (data/tauric, data/yahoo, data/polymarket) implement the capabilities they offer; the router
+ * (data/tauric, data/yahoo, data/polymarket, data/mas) implement the capabilities they offer; the router
  * (data/router.ts) picks among them by the routing table (data/routes.ts). Nothing above data/
  * knows which provider answered except through `source` and `notes` on each result.
  */

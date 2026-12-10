@@ -37,6 +37,12 @@ export type DataErrorDetails = {
   candidates?: { symbol: string; name: string }[];
 };
 
+/**
+ * The code of an `unsupported` failure that says a request is wholly outside a provider's scope (MAS
+ * asked for a US series): the router asks the next provider without reporting this one as a failure.
+ */
+export const OUTSIDE_SCOPE = "outside_scope";
+
 /** Codes whose message tells the state of a listing now (a delisting, the end of coverage). */
 export const LISTING_STATE_CODES: ReadonlySet<string> = new Set(["delisted"]);
 
