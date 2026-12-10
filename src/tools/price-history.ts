@@ -9,7 +9,7 @@ import { parseInstrument } from "../data/instrument-key.js";
 import { hint } from "./preview.js";
 import { referenceTo } from "./references.js";
 import { defineTool, type ToolAnswer, ToolRefusalError } from "./tool.js";
-import { fieldNotes, instrument, instrumentLine, provenanceOf } from "./tool-text.js";
+import { fieldNotes, instrumentLine, listedInstrument, provenanceOf } from "./tool-text.js";
 
 const PERIODS = ["5d", "1mo", "3mo", "6mo", "ytd", "1y", "2y", "3y", "5y"] as const;
 /** Instrument types whose values are rates or yields. */
@@ -77,14 +77,15 @@ export function priceHistoryTool(history: PriceHistory, clock: Clock) {
   return defineTool({
     name: "price_history",
     description:
-      "Daily open, high, low, close and volume of one instrument (a US-listed security, a futures contract, a crypto " +
-      "pair or a price series), oldest first; security prices are adjusted for splits and dividends. For a currency " +
+      "Daily open, high, low, close and volume of one instrument (a listed security, a futures contract, a crypto " +
+      "pair or a price series), oldest first; security prices are adjusted for splits and dividends. A security " +
+      "listed outside the US is asked for as MIC:SYMBOL, e.g. Singapore XSES:D05 (daily bars only). For a currency " +
       `pair, its daily reference rates instead. Reference the whole result (${referenceTo("e7")}) in returns_risk and beta for ` +
       `returns, volatility, drawdown, VaR and beta, or a column (${referenceTo("e7", "closes")}) in calc. Pages back with \`end\`.`,
     kind: "data",
     parallelSafe: true,
     input: z.object({
-      symbol: instrument,
+      symbol: listedInstrument,
       interval: z
         .enum(["daily", "1h", "15m"])
         .default("daily")
