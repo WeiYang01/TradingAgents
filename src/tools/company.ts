@@ -10,6 +10,7 @@ import { referenceTo } from "./references.js";
 import { defineTool } from "./tool.js";
 import {
   amount,
+  companySymbol,
   fieldNotes,
   instrumentLine,
   isoDate,
@@ -62,11 +63,13 @@ export function profileTool(profiles: Profiles) {
   return defineTool({
     name: "profile",
     description:
-      "What a US-listed company is and its current key figures: sector and industry, country, market cap, valuation " +
-      "ratios, margins, growth, cash and debt, with when they were refreshed.",
+      "What a company is and its current key figures: sector and industry, country, market cap, valuation " +
+      "ratios, margins, growth, cash and debt, with when they were refreshed. US-listed companies, and Singapore " +
+      "listings (XSES:D05) from Yahoo's current figures: there the dividend rate and yield are the last 365 days of " +
+      "distributions, and a REIT's debt_to_equity is not its gearing.",
     kind: "data",
     parallelSafe: true,
-    input: z.object({ symbol }),
+    input: z.object({ symbol: companySymbol }),
     output: PROFILE,
     // One row: what the company is and how large; the summary (its sector) is in it.
     preview: [
@@ -104,7 +107,7 @@ export function profileTool(profiles: Profiles) {
       const head = [
         `${profile.instrument}: profile${profile.refreshed_at ? ` as refreshed ${profile.refreshed_at}` : ""}`,
       ];
-      const tail = profile.not_given ? [`not given: ${profile.not_given}`] : [];
+      const tail = profile.not_given ? [`notes on the figures: ${profile.not_given}`] : [];
       const facts = Object.entries(profile.facts).map(([field, value]) => `${field}: ${fact(field, value)}`);
       return [
         ...head,

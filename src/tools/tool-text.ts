@@ -87,6 +87,11 @@ export const symbol = z
   .describe("A US ticker such as AAPL, or MIC:SYMBOL such as XNAS:AAPL when a ticker is ambiguous")
   .transform((value) => value.toUpperCase());
 
+/** A company for the tools that also read Singapore listings (statements, profile, corporate_actions). */
+export const companySymbol = symbol.describe(
+  "A US ticker such as AAPL, or MIC:SYMBOL: XNAS:AAPL when a ticker is ambiguous, Singapore XSES:D05 (not D05.SI)",
+);
+
 /** "Apple Inc. (security:AAPL, XNAS, USD)", with the listing's state when it is no longer listed. */
 export function instrumentLine(instrument: Instrument | null | undefined): string {
   if (!instrument) return "an instrument the source did not describe";
