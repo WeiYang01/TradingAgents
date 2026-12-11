@@ -6,7 +6,7 @@ import { message } from "../contracts/index.js";
 import type { CorporateActions } from "../data/capabilities.js";
 import { referenceTo } from "./references.js";
 import { defineTool } from "./tool.js";
-import { fieldNotes, instrumentLine, provenanceOf, roomIn, shownOf, symbol } from "./tool-text.js";
+import { companySymbol, fieldNotes, instrumentLine, provenanceOf, roomIn, shownOf } from "./tool-text.js";
 
 const ACTION = z.object({
   ex_date: z.string(),
@@ -30,12 +30,12 @@ export function corporateActionsTool(actions: CorporateActions) {
   return defineTool({
     name: "corporate_actions",
     description:
-      "A US-listed security's reported splits (with their ratio) and cash distributions (amount per share, ex-date), " +
-      "newest first: for dividend history, yield over a period, and total return. An empty list does not establish " +
-      "that there were none.",
+      "A US-listed or Singapore-listed (XSES:C38U) security's reported splits (with their ratio) and cash " +
+      "distributions (amount per share, ex-date), newest first: for dividend history, a REIT's distributions, yield " +
+      "over a period, and total return. An empty list does not establish that there were none.",
     kind: "data",
     parallelSafe: true,
-    input: z.object({ symbol }),
+    input: z.object({ symbol: companySymbol }),
     output: OUT,
     async run({ symbol }, { signal }) {
       const sourced = await actions.list(symbol, { signal });

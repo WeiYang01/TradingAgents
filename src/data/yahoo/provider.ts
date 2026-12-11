@@ -1,8 +1,10 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Yahoo as a provider: quotes and daily price history only. Yahoo has no knowledge time for
- * statements, news or profiles (they are restated in place), so it offers none of those.
+ * Yahoo as a provider: quotes and daily price history. Yahoo has no knowledge time for statements,
+ * news or profiles (they are restated in place), so it offers them only where no other source here
+ * can: Singapore listings, whose figures Tauric's SEC data does not hold (fundamentals.ts), each
+ * answer saying they are today's figures. It offers no news.
  *
  * Listings: a bare ticker is a US listing (share classes spelled the Yahoo way, BRK.B as BRK-B);
  * MIC:SYMBOL maps through a small table, and the listing Yahoo resolves must be on that venue, or
@@ -17,6 +19,7 @@ import { REQUEST_MS } from "../../contracts/limits.js";
 import type { Call, DailyBar, DailyBars, DataProvider, Instrument, Quote } from "../capabilities.js";
 import { DataError } from "../errors.js";
 import { parseInstrument } from "../instrument-key.js";
+import { type YahooFundamentalsClient, yahooFundamentals } from "./fundamentals.js";
 
 const NAME = "Yahoo";
 
@@ -48,11 +51,11 @@ function us(symbol: string): string {
 }
 
 /** The calls of yahoo-finance2 this provider uses, in the shapes it reads. */
-export type YahooClient = {
+export type YahooClient = Omit<YahooFundamentalsClient, "quote" | "chart"> & {
   quote(symbol: string, options?: unknown, module?: { fetchOptions?: RequestInit }): Promise<YahooQuote>;
   chart(
     symbol: string,
-    options: { period1: string; period2: string; interval: "1d" },
+    options: { period1: string; period2?: string; interval: "1d" | "1mo"; events?: string },
     module?: { fetchOptions?: RequestInit },
   ): Promise<YahooChart>;
 };
@@ -130,9 +133,16 @@ export function yahooProvider(
     if (!listing.venues.includes(answer.exchange ?? "")) throw elsewhere(symbol, answer.fullExchangeName);
     return quote(answer);
   };
+  const fundamentals = yahooFundamentals(client as unknown as YahooFundamentalsClient, {
+    spell: (mic, code) => VENUES[mic]?.spell(code),
+    venues: (mic) => VENUES[mic]?.venues ?? [],
+    called,
+    now,
+  });
   return {
     name: NAME,
     capabilities: {
+      ...fundamentals,
       quotes: {
         quote: single,
         // One by one: a listing that has no quote is said, and the rest stand.

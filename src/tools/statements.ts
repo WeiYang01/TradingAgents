@@ -1,6 +1,9 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
-/** Income statement, balance sheet or cash flow of one company, from its SEC filings. */
+/**
+ * Income statement, balance sheet or cash flow of one company: a US company's from its SEC filings, a
+ * Singapore listing's from Yahoo's current figures (restated in place, not as filed).
+ */
 import { z } from "zod";
 import { message } from "../contracts/index.js";
 import type { Statements } from "../data/capabilities.js";
@@ -9,6 +12,7 @@ import { referenceTo } from "./references.js";
 import { defineTool } from "./tool.js";
 import {
   amount,
+  companySymbol,
   fieldNotes,
   fitting,
   instrumentLine,
@@ -17,7 +21,6 @@ import {
   roomIn,
   shownOf,
   successionNotes,
-  symbol,
 } from "./tool-text.js";
 
 const LINE = z.object({
@@ -56,13 +59,15 @@ export function statementsTool(statements: Statements) {
   return defineTool({
     name: "statements",
     description:
-      "One financial statement of a US-listed company from its SEC filings, newest period first, each value with the " +
-      "filing it comes from. Up to 3 periods per call; page with `after`. Every line can be referenced, such as " +
-      `${referenceTo("e4", "periods[0].lines")}. For trailing twelve months, add the last four quarters with calc.`,
+      "One financial statement of a company, newest period first: a US-listed company's from its SEC filings, each " +
+      "value with the filing it comes from; a Singapore listing's (XSES:D05) from Yahoo's current figures, restated in " +
+      "place and not as filed: annual periods only, except quarters for the few quarterly reporters (banks). Up to 3 " +
+      `periods per call; page with \`after\`. Every line can be referenced, such as ${referenceTo("e4", "periods[0].lines")}. ` +
+      "For trailing twelve months, add the last four quarters with calc.",
     kind: "data",
     parallelSafe: true,
     input: z.object({
-      symbol,
+      symbol: companySymbol,
       statement: z.enum(["income_statement", "balance_sheet", "cash_flow"]),
       period_type: z.enum(["quarterly", "annual"]).default("quarterly"),
       periods: z.number().int().min(1).max(3).default(3).describe("How many periods, newest first"),
@@ -125,7 +130,10 @@ export function statementsTool(statements: Statements) {
           start: period.lines.find((line) => line.period_start)?.period_start ?? null,
           end: period.period_end,
           label: labelOf(period.period_end),
-          filings: [...filings.values()],
+          // A source with no filings behind its values (Yahoo) is named instead, with what its figures are.
+          filings: filings.size
+            ? [...filings.values()]
+            : [`${sourced.source}'s current figures, restated in place, not as filed`],
           from_annual_report:
             period_type === "quarterly" &&
             sources.length > 0 &&
