@@ -8,11 +8,23 @@
  */
 import { addDays, daysBetween, msOf } from "../contracts/index.js";
 import { MEMORY } from "../contracts/limits.js";
+import { parseInstrument } from "../data/instrument-key.js";
 
 /** Sessions observed after a decision. Stamped on each decision, so changing it reinterprets none. */
 export const OBSERVATION_SESSIONS = 5;
 /** The benchmark US decisions are compared with. */
 export const BENCHMARK = "SPY";
+/** The benchmark Singapore Exchange decisions are compared with: the STI ETF, on SGX's own sessions. */
+export const SGX_BENCHMARK = "XSES:ES3";
+
+/** The benchmark a decision on `instrument` is compared with: its own market's. Stamped on each decision. */
+export function benchmarkFor(instrument: string): string {
+  return onSgx(instrument) ? SGX_BENCHMARK : BENCHMARK;
+}
+
+function onSgx(instrument: string): boolean {
+  return parseInstrument(instrument).id.startsWith("XSES:");
+}
 
 /**
  * One session's close; `final` when the source says it will not change. A session the source lists
@@ -56,7 +68,8 @@ type Unsettled =
 /**
  * The outcome of a decision made on `effective`, from the closes of the instrument and the
  * benchmark, as of `today`. It enters at the first close after the instant it was `decidedAt`, on the
- * benchmark's New York calendar. A gap is waited for from the exit session.
+ * benchmark's calendar and at its market's closing time (New York's, or Singapore's for an SGX
+ * benchmark). A gap is waited for from the exit session.
  */
 export function settle(
   effective: string,
@@ -71,7 +84,7 @@ export function settle(
 ): Settled | Unsettled {
   const after = msOf(decidedAt);
   const calendar = benchmark
-    .filter((bar) => closeOf(bar.date) > after)
+    .filter((bar) => closeOf(bar.date, benchmarkSymbol) > after)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (calendar.length < sessions + 1) {
     return {
@@ -126,11 +139,16 @@ export function closesRange(
   return { from: effective, to: to < today ? to : today };
 }
 
+/** When the session of `date` ends on the benchmark's market, in milliseconds. */
+function closeOf(date: string, benchmark: string): number {
+  return onSgx(benchmark) ? sgxCloseOf(date) : usCloseOf(date);
+}
+
 /**
  * When a US session's regular trading ends, in milliseconds: 16:00 in New York, or 13:00 on the days
  * the exchange closes early (the day after Thanksgiving, July 3 and December 24, when they trade).
  */
-function closeOf(date: string): number {
+function usCloseOf(date: string): number {
   const winter = Date.parse(`${date}T21:00:00Z`);
   const hour = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
@@ -149,4 +167,21 @@ function closesEarly(date: string): boolean {
   // Thanksgiving is the fourth Thursday of November; the next day closes early.
   const firstThursday = 1 + ((4 - new Date(Date.UTC(year, 10, 1)).getUTCDay() + 7) % 7);
   return day === firstThursday + 22;
+}
+
+/**
+ * The eves of the Lunar New Year, when SGX trades a half day. The table must grow with the years: a
+ * half day missing from it would be taken as a full one, and a decision made after its noon close could
+ * then enter at that close, which it already knew. A full day taken as a half one only moves the entry
+ * a session later.
+ */
+const LUNAR_NEW_YEAR_EVES = new Set(["2026-02-16", "2027-02-05", "2028-01-25", "2029-02-12", "2030-02-02"]);
+
+/**
+ * When an SGX session ends, in milliseconds: 17:00 in Singapore (UTC+8, no daylight saving), or 12:00
+ * on its half days (the eves of Christmas, the New Year and the Lunar New Year).
+ */
+function sgxCloseOf(date: string): number {
+  const halfDay = date.endsWith("-12-24") || date.endsWith("-12-31") || LUNAR_NEW_YEAR_EVES.has(date);
+  return Date.parse(`${date}T${halfDay ? "04" : "09"}:00:00Z`);
 }
