@@ -28,7 +28,7 @@ import { parseInstrument } from "../data/instrument-key.js";
 import { DamagedLogError, Lock, LogWriter, readLog } from "../store/index.js";
 import { defineTool, type Tool, ToolRefusalError } from "../tools/index.js";
 import {
-  BENCHMARK,
+  benchmarkFor,
   type ClosesSource,
   closesRange,
   OBSERVATION_SESSIONS,
@@ -185,7 +185,8 @@ export class Memory {
           recorded: today,
           model: this.deps.client.model,
           decidedAt: this.deps.clock().toISOString(),
-          observation: { sessions: OBSERVATION_SESSIONS, benchmark: BENCHMARK },
+          // Its own market's benchmark: SPY for a US listing, the STI ETF for an SGX one.
+          observation: { sessions: OBSERVATION_SESSIONS, benchmark: benchmarkFor(instrument) },
         };
         return {
           text: `Recorded: ${rating} on ${staged.instrument} as of ${staged.effective}, kept when your answer is complete.`,
@@ -268,8 +269,8 @@ export class Memory {
   /** Settle this instrument's due decisions, oldest first, a few per call; one process at a time. */
   private async settleDue(symbol: string, signal: AbortSignal, emit: (event: Event) => void): Promise<void> {
     const closes = this.deps.closes;
-    // Observations are taken on a listed security's New York closes against its benchmark; other
-    // instruments trade on other calendars and are not observed.
+    // Observations are taken on a listed security's closes against its market's benchmark, on that
+    // benchmark's sessions; other instruments trade on other calendars and are not observed.
     if (!closes || !observable(symbol)) return;
     const today = dayOf(this.deps.clock());
     const dueNow = async () => {
