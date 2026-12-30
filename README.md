@@ -63,8 +63,8 @@ Start your agentic finance research with Tauric!
 ## Run this fork from source
 
 The installer above gets the official release. This fork's changes (SGX listings such as `XSES:D05`, the
-STI ETF as the benchmark for Singapore holdings, and MAS's Singapore government securities yields) are
-only in a build from this repository. It needs Git and Node.js 22 or later, on macOS or Linux (on Windows,
+Straits Times Index as `^STI`, the STI ETF as the benchmark for Singapore holdings, and MAS's Singapore
+government securities yields) are only in a build from this repository. It needs Git and Node.js 22 or later, on macOS or Linux (on Windows,
 use WSL).
 
 ```bash
@@ -96,6 +96,9 @@ After `git pull`, run the build again.
   build by its path. Both report the same version; if `XSES:D05` gets no quote, it is the official one.
 - Both use the same configuration directory (`~/.tauric/tradingagents/`), so keys, sessions and memory
   are shared.
+- The Straits Times Index is `^STI` (or `XSES:STI`): quotes and daily levels, from Yahoo. Plain `STI` is
+  refused as ambiguous, because as a ticker it is Solidion Technology on Nasdaq (`XNAS:STI`). The index
+  leaves out dividends, so stock comparisons and beta use the STI ETF, `XSES:ES3`, instead.
 
 ## Models
 

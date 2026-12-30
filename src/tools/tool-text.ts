@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { isCalendarDate, message } from "../contracts/index.js";
 import type { FieldStates, Instrument, Succession } from "../data/capabilities.js";
+import { ambiguity, indexOf } from "../data/indexes.js";
 import { instrumentKey, isInstrumentKey, parseInstrument } from "../data/instrument-key.js";
 import type { Provenance } from "./tool.js";
 
@@ -47,14 +48,22 @@ export const isoDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "a date as YYYY-MM-DD")
   .refine(isCalendarDate, "a day on the calendar");
 
+/** A ticker that names two things (STI: a Nasdaq company, or the Straits Times Index) is refused with both. */
+function unambiguous(value: string, context: z.RefinementCtx): void {
+  const why = ambiguity(value);
+  if (why) context.addIssue({ code: "custom", message: why });
+}
+
 /**
- * An instrument: a US ticker, MIC:SYMBOL, or a typed key as find_instrument names it. Keys keep their
- * spelling (series keys are lower case); a bare ticker is upper-cased.
+ * An instrument: a US ticker, MIC:SYMBOL, an index as Yahoo spells it (^STI), or a typed key as
+ * find_instrument names it. Keys keep their spelling (series keys are lower case); a bare ticker is
+ * upper-cased, and another spelling of an index (XSES:STI) is written as the index.
  */
 export const instrument = z
   .string()
   .trim()
-  .regex(/^[A-Za-z0-9.:_/-]{1,80}$/, "a ticker such as AAPL, or an instrument key such as fx:EURUSD")
+  .regex(/^[A-Za-z0-9.:_/^-]{1,80}$/, "a ticker such as AAPL, or an instrument key such as fx:EURUSD")
+  .superRefine(unambiguous)
   .refine(
     isInstrumentKey,
     "a ticker such as AAPL, or a key as find_instrument gives it (fx:EURUSD, crypto:BTC-USDT)",
@@ -65,6 +74,10 @@ export const instrument = z
   .transform((value) => {
     // A bare ticker stays a ticker; a typed key is written as answers name it.
     const parsed = parseInstrument(value);
+    if (parsed.kind === "security") {
+      const index = indexOf(parsed.id);
+      if (index) return index.key;
+    }
     return parsed.kind === "security" && !/^security:/i.test(value) ? parsed.id : instrumentKey(parsed);
   });
 
@@ -74,7 +87,9 @@ export const instrument = z
  */
 export const listedInstrument = instrument.describe(
   "A US ticker such as AAPL; a listing on another exchange as MIC:SYMBOL, e.g. Singapore XSES:D05 " +
-    "(not D05.SI), Hong Kong XHKG:700, London XLON:VOD; or an instrument key from find_instrument: " +
+    "(not D05.SI), Hong Kong XHKG:700, London XLON:VOD; the Straits Times Index as ^STI (its level, " +
+    "price only: its returns exclude dividends, so compare Singapore stocks against the STI ETF XSES:ES3, " +
+    "never plain STI, which is a Nasdaq company); or an instrument key from find_instrument: " +
     "future:XNYM:CL, fx:EURUSD, crypto:BTC-USDT, series:us.equity_index.sp500",
 );
 
@@ -83,6 +98,16 @@ export const symbol = z
   .string()
   .trim()
   .transform((value) => value.replace(/^security:/i, ""))
+  .superRefine((value, context) => {
+    // An index has no company behind it: no statements, profile or filings.
+    const index = indexOf(value);
+    if (index)
+      context.addIssue({
+        code: "custom",
+        message: `${index.key} is the ${index.name}, an index with no company data; quote and price_history read it`,
+      });
+    else unambiguous(value, context);
+  })
   .pipe(z.string().regex(/^[A-Za-z0-9.:-]{1,32}$/, "a ticker such as AAPL, or MIC:SYMBOL"))
   .describe("A US ticker such as AAPL, or MIC:SYMBOL such as XNAS:AAPL when a ticker is ambiguous")
   .transform((value) => value.toUpperCase());
