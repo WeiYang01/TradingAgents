@@ -122,7 +122,7 @@ export function masProvider(options: { fetch?: typeof globalThis.fetch; now?: ()
       series: meta(series),
       coverage: {
         // Earlier days exist when this one is not the series' first: the page goes back to 1988.
-        continue_end: first ? addDays(first.date, -1) : null,
+        earlier_end: first ? addDays(first.date, -1) : null,
         ...(shown.length ? {} : { complete_reason: `no yields quoted from ${from} to ${end}` }),
       },
       observations: shown.map(
