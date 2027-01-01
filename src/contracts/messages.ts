@@ -206,6 +206,7 @@ event odds from Polymarket; the rest is not available.
   "report.question": () => "Question",
   "report.added": () => "Added while planning",
   "report.sources": () => "Sources",
+  "report.warning": () => "Check the figures",
   "report.written": ({ at }: { at: string }) => `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`,
   "report.page": ({ page, count }: { page: number; count: number }) => `Page ${page} of ${count}`,
   "app.mode": ({ mode }: { mode: "auto" | "plan" }) => `${mode} mode`,
@@ -496,6 +497,15 @@ event odds from Polymarket; the rest is not available.
   "run.noReportEmpty": () => "it ended without writing a report (its answer was empty)",
   "run.noReason": () => "no reason given",
   "answer.sources": () => "Sources:",
+  "answer.unsourced": ({ why }: { why: "uncited" | "earlier_only" | "nothing_fetched" }) =>
+    ({
+      nothing_fetched:
+        "No data was fetched for this answer, so any figure in it that you did not give may be from the model's memory. Check it before acting on it.",
+      earlier_only:
+        "No data was fetched for this answer and it cites none, so any figure in it that you did not give may be from earlier in this session or from the model's memory. Check it before acting on it.",
+      uncited:
+        "This answer cites none of the data fetched for it, so its figures may be from the model's memory. Check them against the calls above.",
+    })[why],
   "run.busy": () => "a turn is already running in this session",
   "run.timeLimitReached": () => "the time limit was reached",
   "run.noAnswerAtLimit": () => "No answer was written at the limit.",

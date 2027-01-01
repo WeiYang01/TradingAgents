@@ -12,7 +12,14 @@
  * and it fits the caps; otherwise it is kept on this computer beside the session (`keep`), and the
  * record and its preview are written as usual.
  */
-import { citedIds, type JsonValue, type Source } from "../contracts/index.js";
+import {
+  AGENT_TOOL,
+  citedIds,
+  figuresIn,
+  type JsonValue,
+  type Source,
+  type Unsourced,
+} from "../contracts/index.js";
 import { EVIDENCE } from "../contracts/limits.js";
 import type { ReferenceSource } from "./references.js";
 import type { Provenance } from "./tool.js";
@@ -95,6 +102,11 @@ export class EvidenceStore {
     return [...this.records.values()].filter((record) => record.turn === turn);
   }
 
+  /** Every record of the session, in order. */
+  all(): EvidenceRecord[] {
+    return [...this.records.values()];
+  }
+
   /** Publish nothing more for `turn`: its outcome is being written. */
   closeTurn(turn: string): void {
     this.closed.add(turn);
@@ -150,6 +162,56 @@ export class EvidenceStore {
       },
     };
   }
+}
+
+/**
+ * Whether an answer's figures may be the model's own, not data: it states figures (numbers the question
+ * did not give), and none of the records it cites is fetched data. Then, by what the session has:
+ * `uncited`, data was fetched this turn but the answer cites none of it; `earlier_only`, nothing was
+ * fetched this turn, only in earlier ones; `nothing_fetched`, no data was fetched in the session at all.
+ * A computed record is data only when it was computed from some; an agent's report, only when its turn
+ * fetched some. An answer that cites data says nothing here about figures it does not cite.
+ */
+export function unsourcedFigures({
+  answer,
+  question,
+  sources,
+  records,
+  turn,
+}: {
+  answer: string;
+  question: string;
+  sources: readonly Pick<Source, "id">[];
+  /** The session's records, this turn's included. */
+  records: readonly EvidenceRecord[];
+  turn: string;
+}): Unsourced | undefined {
+  if (figuresIn(answer, question).length === 0) return undefined;
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const fetched = (record: EvidenceRecord, seen = new Set<string>()): boolean => {
+    if (seen.has(record.id)) return false;
+    seen.add(record.id);
+    if (record.tool === AGENT_TOOL)
+      return records.some(
+        (other) => other.turn === record.turn && other.tool !== AGENT_TOOL && fetched(other, seen),
+      );
+    if (record.provenance.source !== "computed") return true;
+    return record.inputs.some((id) => {
+      const input = byId.get(id);
+      return input !== undefined && fetched(input, seen);
+    });
+  };
+  const data = (record: EvidenceRecord) => record.tool !== AGENT_TOOL && fetched(record);
+  if (
+    sources.some(({ id }) => {
+      const record = byId.get(id);
+      return record !== undefined && fetched(record);
+    })
+  )
+    return undefined;
+  if (records.some((record) => record.turn === turn && data(record))) return "uncited";
+  if (records.some((record) => record.turn !== turn && data(record))) return "earlier_only";
+  return "nothing_fetched";
 }
 
 /** The records an answer cites, numbered by first appearance, and the ids it cites that name none. */

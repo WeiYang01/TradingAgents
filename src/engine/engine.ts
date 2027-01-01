@@ -32,7 +32,12 @@ import {
 } from "../contracts/index.js";
 import { CALLS, CONTEXT, DEFAULT_LIMITS, type Limits, questionReserve } from "../contracts/limits.js";
 import { withinTurn } from "../data/request-scope.js";
-import { citationsOf, type EvidenceRecord, EvidenceStore } from "../tools/evidence-store.js";
+import {
+  citationsOf,
+  type EvidenceRecord,
+  EvidenceStore,
+  unsourcedFigures,
+} from "../tools/evidence-store.js";
 import { type Tool, ToolRegistry } from "../tools/index.js";
 import { calendarContext } from "./calendar.js";
 import { compact, compactionPlan, turnsOf } from "./compaction.js";
@@ -429,12 +434,21 @@ export class Engine {
                   }),
                 );
             }
-            // The answer's citations, numbered for people; ids that name no record are kept apart.
+            // The answer's citations, numbered for people; ids that name no record are kept apart. An
+            // answer with figures and no fetched data behind them says so: they may be the model's own.
             const cited = (answer: string) => {
               const { sources, missing } = citationsOf(answer, (id) => this.evidence.get(id));
+              const unsourced = unsourcedFigures({
+                answer,
+                question,
+                sources,
+                records: this.evidence.all(),
+                turn,
+              });
               return {
                 ...(sources.length ? { sources } : {}),
                 ...(missing.length ? { missingCitations: missing } : {}),
+                ...(unsourced ? { unsourced } : {}),
               };
             };
             switch (result.status) {
