@@ -8,6 +8,7 @@
  */
 import { addDays, daysBetween, msOf } from "../contracts/index.js";
 import { MEMORY } from "../contracts/limits.js";
+import { indexOf } from "../data/indexes.js";
 import { parseInstrument } from "../data/instrument-key.js";
 
 /** Sessions observed after a decision. Stamped on each decision, so changing it reinterprets none. */
@@ -22,8 +23,10 @@ export function benchmarkFor(instrument: string): string {
   return onSgx(instrument) ? SGX_BENCHMARK : BENCHMARK;
 }
 
+/** An SGX listing, or an index of SGX (the Straits Times Index): both keep SGX's sessions. */
 function onSgx(instrument: string): boolean {
-  return parseInstrument(instrument).id.startsWith("XSES:");
+  const { id } = parseInstrument(instrument);
+  return id.startsWith("XSES:") || (indexOf(id)?.venues.includes("SES") ?? false);
 }
 
 /**

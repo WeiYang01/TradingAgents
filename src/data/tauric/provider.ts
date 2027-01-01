@@ -25,7 +25,7 @@ import type {
   Succession,
   TechnicalsAnswer,
 } from "../capabilities.js";
-import { DataError } from "../errors.js";
+import { DataError, OUTSIDE_SCOPE } from "../errors.js";
 import { instrumentKey, parseInstrument } from "../instrument-key.js";
 import type { Bars, FilingSection, TauricClient } from "./client.js";
 import { compact } from "./compact.js";
@@ -50,6 +50,7 @@ export function tauricProvider(client: TauricClient) {
   // A window longer than Tauric serves at once is read in pieces, newest first, until it is covered or the
   // source's history starts within a piece (an older piece would have nothing).
   const daily = async (key: string, window: { from: string; to: string }, signal?: AbortSignal) => {
+    notIndex(key);
     const pieces: DailyBars[] = [];
     for (const piece of piecesOf(window)) {
       const answer = await dailyPiece(key, piece, signal);
@@ -82,6 +83,7 @@ export function tauricProvider(client: TauricClient) {
     capabilities: {
       quotes: {
         quote: async (key, call?) => {
+          notIndex(key);
           const { kind, id } = parseInstrument(key);
           if (kind === "security") return quote(await client.quote(id, call));
           if (kind === "future") return quote(await client.futuresQuote(id, call));
@@ -91,7 +93,16 @@ export function tauricProvider(client: TauricClient) {
           if ("quote" in series) return quote(series.quote);
           return refuse(`${key} is a series of values, not prices: macro_series reads it`);
         },
-        many: async (keys, call?) => {
+        many: async (allKeys, call?) => {
+          // An index spelled the Yahoo way is passed on to the sources after this one, unasked.
+          const indexes = allKeys.filter(isIndex);
+          const keys = allKeys.filter((key) => !isIndex(key));
+          if (!keys.length) notIndex(indexes[0] as string);
+          const passed = indexes.map((key) => ({
+            instrument: key,
+            message: `${key} is an index Tauric does not name this way`,
+            kind: "unsupported" as const,
+          }));
           // The batch route names a continuous future by its family and a security by its key.
           const sent = keys.map((key) => {
             const parsed = parseInstrument(key);
@@ -104,11 +115,14 @@ export function tauricProvider(client: TauricClient) {
               instrument: asked.get(item.key) ?? item.key,
               quote: quote(item as unknown as Answer<"quote">),
             })),
-            errors: answer.errors.map((item) => ({
-              instrument: asked.get(item.key) ?? item.key,
-              message: item.error.message,
-              kind: failureKind(0, item.error.code, item.error.retry ?? undefined),
-            })),
+            errors: [
+              ...answer.errors.map((item) => ({
+                instrument: asked.get(item.key) ?? item.key,
+                message: item.error.message,
+                kind: failureKind(0, item.error.code, item.error.retry ?? undefined),
+              })),
+              ...passed,
+            ],
           };
         },
       },
@@ -126,6 +140,7 @@ export function tauricProvider(client: TauricClient) {
           );
         },
         intraday: async (key, { interval, start, end, limit }, call) => {
+          notIndex(key);
           const { kind, id } = parseInstrument(key);
           if (kind !== "security")
             refuse(`${key}: intraday bars are served for securities only; others have daily bars`);
@@ -475,6 +490,7 @@ export function tauricProvider(client: TauricClient) {
       },
       technicals: {
         latest: async (key, call) => {
+          notIndex(key);
           const { kind, id } = parseInstrument(key);
           if (kind === "security") return technicals(await client.technicals(id, call));
           if (kind === "future") return technicals(await client.futuresTechnicals(id, call));
@@ -523,6 +539,21 @@ function calendar(answer: Answer<"securityCalendar">): Record<string, unknown> {
     state?.reason === "temporarily_unavailable" &&
     answer.earnings_status?.complete === true;
   return unannounced ? { ...answer, earnings: "no next date announced yet", field_states: states } : answer;
+}
+
+/** Whether `key` is an index spelled the Yahoo way (^STI); Tauric names its indexes as series keys. */
+function isIndex(key: string): boolean {
+  const { kind, id } = parseInstrument(key);
+  return kind === "security" && id.startsWith("^");
+}
+
+/** An index spelled the Yahoo way is wholly outside this source: the next one is asked, unreported. */
+function notIndex(key: string): void {
+  if (isIndex(key))
+    throw new DataError("unsupported", `${NAME} names indexes as series keys, not ${key}`, {
+      source: NAME,
+      code: OUTSIDE_SCOPE,
+    });
 }
 
 /** A request this source cannot answer as asked: the model is told what to ask instead. */
