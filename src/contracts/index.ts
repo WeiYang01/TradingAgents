@@ -23,8 +23,11 @@ export {
   parseEnvelope,
   type Question,
   type ToolKind,
+  UNSOURCED,
+  type Unsourced,
   type Usage,
 } from "./events.js";
+export * from "./figures.js";
 export * from "./messages.js";
 export * from "./model.js";
 export * from "./printable.js";

@@ -5,7 +5,15 @@
  * line, for programs and agents; `answer` writes only the final answer.
  */
 
-import { message, NOTICE, numberCitations, printable, type Source, sourceLine } from "../contracts/index.js";
+import {
+  message,
+  NOTICE,
+  numberCitations,
+  printable,
+  type Source,
+  sourceLine,
+  type Unsourced,
+} from "../contracts/index.js";
 import type { AskOptions, Turn, TurnOutcome } from "../engine/index.js";
 
 type HeadlessFormat = "jsonl" | "answer";
@@ -63,6 +71,8 @@ export async function runHeadless(
   let unwritten: string | undefined;
   // The results the answer cites, numbered: the answer is written with their numbers and listed after it.
   let sources: Source[] = [];
+  // Why the answer's figures may be the model's own, when no fetched data stands behind them.
+  let unsourced: Unsourced | undefined;
   out.on?.("error", fail);
   err.on?.("error", ignore);
   try {
@@ -70,7 +80,10 @@ export async function runHeadless(
       const { event } = envelope;
       if (event.type === "notice" && event.code === NOTICE.answerEmpty && !envelope.parent)
         unwritten = event.text;
-      if (event.type === "turn.completed") sources = event.sources ?? [];
+      if (event.type === "turn.completed") {
+        sources = event.sources ?? [];
+        unsourced = event.unsourced;
+      }
       if (format === "jsonl") write(out, `${JSON.stringify(envelope)}\n`);
       // A person reading only the answer is told the main agent's warnings and the sign-up nudge (whoever
       // met it); a cap is said once at the end, as is an answer the time left unwritten.
@@ -93,6 +106,7 @@ export async function runHeadless(
           ? `\n\n${message("answer.sources")}\n${sources.map(sourceLine).join("\n")}`
           : "";
         write(out, `${answer}${listed}\n`);
+        if (unsourced) write(err, `${message("answer.unsourced", { why: unsourced })}\n`);
       }
       if (outcome.status === "failed") write(err, `${outcome.error?.message ?? message("run.failed")}\n`);
       if (outcome.status === "capped") {

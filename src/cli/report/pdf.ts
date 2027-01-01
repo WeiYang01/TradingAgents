@@ -83,6 +83,7 @@ export function uncovered(report: Report): number {
     report.question,
     ...report.added,
     ...report.sources,
+    ...(report.warning ? [report.warning] : []),
     ...partTexts(report.parts),
   ];
   let count = 0;
@@ -376,6 +377,19 @@ export async function reportPdf(report: Report): Promise<Uint8Array> {
   }
 
   draw(report.parts, left, width, INK);
+
+  if (report.warning) {
+    room(SMALL * 4);
+    doc.y += 8;
+    doc
+      .font("bold")
+      .fontSize(10)
+      .fillColor(INK)
+      .text(message("report.warning"), left, doc.y, { width, features: FEATURES });
+    doc.y += 4;
+    paragraph([{ text: report.warning }], left, width, SMALL, INK);
+    doc.y += 4;
+  }
 
   if (report.sources.length) {
     room(SMALL * 6);

@@ -40,6 +40,13 @@ export const NOTICE = {
 const CAPS = ["steps", "subagents", "tokens", "time"] as const;
 
 /**
+ * Why an answer's figures may be the model's own: data fetched this turn but none cited (`uncited`),
+ * nothing fetched this turn but some earlier (`earlier_only`), or nothing fetched in the session.
+ */
+export const UNSOURCED = ["uncited", "earlier_only", "nothing_fetched"] as const;
+export type Unsourced = (typeof UNSOURCED)[number];
+
+/**
  * A result's preview for people: a few rows of cells (text, no width), the columns to set right (numbers),
  * how many rows more there are, and whether it says all the call's summary does (then the summary is left
  * out of the call's row).
@@ -137,6 +144,8 @@ const eventSchemas = [
     sources: z.array(sourceSchema).optional(),
     /** Ids the answer cites that name no recorded result; left out of the numbered text. */
     missingCitations: z.array(z.string()).optional(),
+    /** The answer states figures and cites no fetched data: why they may be the model's own. */
+    unsourced: z.enum(UNSOURCED).optional(),
     usage,
     /** Time from the question to its answer. */
     durationMs: z.number().nonnegative(),

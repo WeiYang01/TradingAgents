@@ -22,6 +22,8 @@ export type Report = {
   parts: Part[];
   /** Each cited source as one line: "[1] price_history AAPL, 1y (Tauric, as of 2026-11-19)". */
   sources: string[];
+  /** That the answer's figures have no fetched data behind them, when so. */
+  warning?: string;
 };
 
 /**
@@ -50,6 +52,7 @@ export function lastReport(
     version: printable(version),
     parts: titled ? rest : parts,
     sources: last.sources.map((source) => printable(sourceLine(source))),
+    ...(last.warning ? { warning: printable(last.warning) } : {}),
   };
 }
 

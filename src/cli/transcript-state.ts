@@ -95,6 +95,8 @@ export type Answered = {
   plan?: true;
   answer: string;
   sources: Source[];
+  /** Said with an answer whose figures no fetched data stands behind (they may be the model's own). */
+  warning?: string;
   model?: string;
   at: string;
 };
@@ -1072,9 +1074,15 @@ export function reduceTranscript(
           ? { id: `${id}:answer`, kind: "message", text: numberCitations(event.answer, sources) }
           : undefined,
       );
-      const ended = sources.length
-        ? push(answered, { id: `${id}:sources`, kind: "sources", sources })
+      // Figures with no fetched data behind them are flagged under the answer, before what it cited.
+      const warning =
+        event.unsourced && event.answer.trim() !== "" && !state.turn.asked
+          ? message("answer.unsourced", { why: event.unsourced })
+          : undefined;
+      const warned = warning
+        ? push(answered, { id: `${id}:unsourced`, kind: "notice", level: "warn", text: warning })
         : answered;
+      const ended = sources.length ? push(warned, { id: `${id}:sources`, kind: "sources", sources }) : warned;
       // The plan as it stood at the end: the steps done of all. An answer written finishes the step under
       // way (the answer is written after the plan's last update). Skipped steps were decided against: they
       // count neither way.
@@ -1098,6 +1106,7 @@ export function reduceTranscript(
             ...(state.turn.plan ? { plan: true as const } : {}),
             answer: numberCitations(event.answer, sources),
             sources,
+            ...(warning ? { warning } : {}),
             ...(state.status.model ? { model: state.status.model } : {}),
             at: envelope.ts,
           },
