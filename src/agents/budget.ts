@@ -27,16 +27,23 @@ export function requestChars(
 /**
  * Tokens a request is expected to need, its output included. From a measurement, characters added
  * since count at CONTEXT.charsPerToken and characters removed since (results set aside) at
- * CONTEXT.savedCharsPerToken, so neither is understated.
+ * CONTEXT.savedCharsPerToken, so neither is understated. Without one, the `promptChars` of system
+ * prompt and tool specs count at CONTEXT.promptCharsPerToken and the conversation at the data rate.
  */
-export function estimateTokens(chars: number, maxOutputTokens: number, last?: Measured): number {
+export function estimateTokens(
+  chars: number,
+  maxOutputTokens: number,
+  last?: Measured,
+  promptChars = 0,
+): number {
   const change = last ? chars - last.chars : 0;
+  const prompt = Math.min(promptChars, chars);
   const input = last
     ? last.inputTokens +
       (change >= 0
         ? Math.ceil(change / CONTEXT.charsPerToken)
         : -Math.floor(-change / CONTEXT.savedCharsPerToken))
-    : Math.ceil(chars / CONTEXT.charsPerToken);
+    : Math.ceil(prompt / CONTEXT.promptCharsPerToken) + Math.ceil((chars - prompt) / CONTEXT.charsPerToken);
   return input + maxOutputTokens + CONTEXT.marginTokens;
 }
 
@@ -68,15 +75,16 @@ function setAside(result: Result): Result {
 }
 
 /**
- * Replace the oldest elidable result (the last tool message excepted, which the model has not seen),
+ * Replace the oldest elidable result (a tool message that ends `messages` excepted: the model has not seen it),
  * in place. What providers attached to the assistant turns after it, and their reasoning, is dropped
  * too: it was signed over the history before it, which has changed. Returns the characters saved, 0 when
  * there is nothing left to elide.
  */
 export function elideOldest(messages: Message[], { keepReasoning = false } = {}): number {
-  const lastTool = messages.findLastIndex((message) => message.role === "tool");
+  // Only a tool message that ends the conversation is unseen: one an earlier turn answered is not.
+  const unseen = messages.at(-1)?.role === "tool" ? messages.length - 1 : -1;
   for (const [index, message] of messages.entries()) {
-    if (message.role !== "tool" || index === lastTool) continue;
+    if (message.role !== "tool" || index === unseen) continue;
     const at = message.results.findIndex(elidable);
     if (at < 0) continue;
     const result = message.results[at] as Result;
@@ -107,7 +115,8 @@ export function fitToWindow(
   options: { keepReasoning?: boolean } = {},
 ): number | undefined {
   let elided = 0;
-  while (estimateTokens(requestChars(system, messages, tools), maxOutputTokens, last) > window) {
+  const prompt = requestChars(system, [], tools);
+  while (estimateTokens(requestChars(system, messages, tools), maxOutputTokens, last, prompt) > window) {
     if (elideOldest(messages, options) === 0) return undefined;
     elided++;
   }
