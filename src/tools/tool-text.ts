@@ -86,11 +86,10 @@ export const instrument = z
  * key, described with the venue-qualified form those listings take.
  */
 export const listedInstrument = instrument.describe(
-  "A US ticker such as AAPL; a listing on another exchange as MIC:SYMBOL, e.g. Singapore XSES:D05 " +
-    "(not D05.SI), Hong Kong XHKG:700, London XLON:VOD; the Straits Times Index as ^STI (its level, " +
-    "price only: its returns exclude dividends, so compare Singapore stocks against the STI ETF XSES:ES3, " +
-    "never plain STI, which is a Nasdaq company); or an instrument key from find_instrument: " +
-    "future:XNYM:CL, fx:EURUSD, crypto:BTC-USDT, series:us.equity_index.sp500",
+  "A US ticker such as AAPL; another exchange's listing as MIC:SYMBOL, e.g. XSES:D05 (not D05.SI), " +
+    "XHKG:700; the Straits Times Index as ^STI (price only, no dividends: benchmark SGX stocks against " +
+    "XSES:ES3; plain STI is a Nasdaq company); or a find_instrument key: future:XNYM:CL, fx:EURUSD, " +
+    "crypto:BTC-USDT, series:us.equity_index.sp500",
 );
 
 /** The ticker as the API spells it; a security's instrument key ("security:AAPL") is read as its ticker. */
