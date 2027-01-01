@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { isCalendarDate, message } from "../contracts/index.js";
-import type { FieldStates, Instrument, Succession } from "../data/capabilities.js";
+import type { FieldStates, Instrument, Registrant } from "../data/capabilities.js";
 import { ambiguity, indexOf } from "../data/indexes.js";
 import { instrumentKey, isInstrumentKey, parseInstrument } from "../data/instrument-key.js";
 import type { Provenance } from "./tool.js";
@@ -86,11 +86,10 @@ export const instrument = z
  * key, described with the venue-qualified form those listings take.
  */
 export const listedInstrument = instrument.describe(
-  "A US ticker such as AAPL; a listing on another exchange as MIC:SYMBOL, e.g. Singapore XSES:D05 " +
-    "(not D05.SI), Hong Kong XHKG:700, London XLON:VOD; the Straits Times Index as ^STI (its level, " +
-    "price only: its returns exclude dividends, so compare Singapore stocks against the STI ETF XSES:ES3, " +
-    "never plain STI, which is a Nasdaq company); or an instrument key from find_instrument: " +
-    "future:XNYM:CL, fx:EURUSD, crypto:BTC-USDT, series:us.equity_index.sp500",
+  "A US ticker such as AAPL; another exchange's listing as MIC:SYMBOL, e.g. XSES:D05 (not D05.SI), " +
+    "XHKG:700; the Straits Times Index as ^STI (price only, no dividends: benchmark SGX stocks against " +
+    "XSES:ES3; plain STI is a Nasdaq company); or a find_instrument key: future:XNYM:CL, fx:EURUSD, " +
+    "crypto:BTC-USDT, series:us.equity_index.sp500",
 );
 
 /** The ticker as the API spells it; a security's instrument key ("security:AAPL") is read as its ticker. */
@@ -121,10 +120,10 @@ export function instrumentLine(instrument: Instrument | null | undefined): strin
       ? `${instrument.currency}, prices in units of ${instrument.price_scale} ${instrument.currency}`
       : instrument.currency;
   const details = [instrument.key, instrument.venue, currency].filter(Boolean).join(", ");
-  const state = instrument.listing?.state;
+  const { state, last_listed_date: last, delisting_reason: reason } = instrument.listing ?? {};
   const lifecycle =
     state && state !== "listed"
-      ? `; ${state}${instrument.listing?.delisted_at ? ` since ${instrument.listing.delisted_at}` : ""}`
+      ? `; ${state}${reason ? ` (${reason.replaceAll("_", " ")})` : ""}${last ? `, last listed ${last}` : ""}`
       : "";
   return `${oneLine(instrument.name ?? instrument.key ?? "?")} (${oneLine(details)}${lifecycle})`;
 }
@@ -142,25 +141,11 @@ export function fieldNotes(states: FieldStates): string {
     .join("; ");
 }
 
-/**
- * What a company's filings span across successions: its filers when it has predecessors (the current
- * one first), any filer not known to be fully covered, and where the source stops linking further back.
- */
-export function successionNotes(succession: Succession): string[] {
-  const { registrants, stopsAt } = succession;
+/** The company's filers when there are several, and any filer not known to be fully covered. */
+export function filerNotes(registrants: Registrant[]): string[] {
   const filers =
     registrants.length > 1
-      ? [
-          oneLine(
-            `filers: ${registrants
-              .map((filer) =>
-                filer.succeeded_on === undefined
-                  ? `CIK ${filer.cik} (current)`
-                  : `CIK ${filer.cik} (predecessor${filer.succeeded_on ? `, until ${filer.succeeded_on}` : ""})`,
-              )
-              .join("; ")}`,
-          ),
-        ]
+      ? [oneLine(`filers: ${registrants.map((filer) => `CIK ${filer.cik}`).join("; ")}`)]
       : [];
   const coverage = registrants
     .filter((filer) => filer.complete !== true)
@@ -169,14 +154,7 @@ export function successionNotes(succession: Succession): string[] {
         `filer ${filer.cik}: ${filer.complete === false ? "coverage incomplete" : "coverage not known"}${filer.complete_reason ? ` (${filer.complete_reason})` : ""}`,
       ),
     );
-  const stops = stopsAt.length
-    ? [
-        oneLine(
-          `history before CIK ${stopsAt.join(", ")} is not linked by the source, so any earlier predecessor's filings are not included`,
-        ),
-      ]
-    : [];
-  return [...filers, ...coverage, ...stops];
+  return [...filers, ...coverage];
 }
 
 /** What the source's retry advice means for whoever reads the note. */

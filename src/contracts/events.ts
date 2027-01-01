@@ -142,7 +142,7 @@ const eventSchemas = [
     answer: z.string(),
     /** The recorded results the answer cites, numbered by first appearance. */
     sources: z.array(sourceSchema).optional(),
-    /** Ids the answer cites that name no recorded result; left out of the numbered text. */
+    /** Ids the answer cites that name no recorded result; the numbered text marks each. */
     missingCitations: z.array(z.string()).optional(),
     /** The answer states figures and cites no fetched data: why they may be the model's own. */
     unsourced: z.enum(UNSOURCED).optional(),

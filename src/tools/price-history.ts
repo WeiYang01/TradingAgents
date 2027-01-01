@@ -3,7 +3,6 @@
 /** Daily price bars of one instrument, or a currency pair's reference rates. */
 import { z } from "zod";
 import { type Clock, dayOf, earlierDate, isCalendarDate, message, withWeekday } from "../contracts/index.js";
-import { CALLS } from "../contracts/limits.js";
 import type { DailyBars, PriceHistory } from "../data/capabilities.js";
 import { parseInstrument } from "../data/instrument-key.js";
 import { hint } from "./preview.js";
@@ -78,8 +77,8 @@ export function priceHistoryTool(history: PriceHistory, clock: Clock) {
     name: "price_history",
     description:
       "Daily open, high, low, close and volume of one instrument (a listed security, a futures contract, a crypto " +
-      "pair or a price series), oldest first; security prices are adjusted for splits and dividends. A security " +
-      "listed outside the US is asked for as MIC:SYMBOL, e.g. Singapore XSES:D05 (daily bars only). For a currency " +
+      "pair or a price series), oldest first; security prices are adjusted for splits and dividends; non-US " +
+      "listings have daily bars only. For a currency " +
       `pair, its daily reference rates instead. Reference the whole result (${referenceTo("e7")}) in returns_risk and beta for ` +
       `returns, volatility, drawdown, VaR and beta, or a column (${referenceTo("e7", "closes")}) in calc. Pages back with \`end\`.`,
     kind: "data",
@@ -89,7 +88,7 @@ export function priceHistoryTool(history: PriceHistory, clock: Clock) {
       interval: z
         .enum(["daily", "1h", "15m"])
         .default("daily")
-        .describe("Bar length; 1h and 15m for securities, the newest 100 bars of the period"),
+        .describe("Bar length; 1h and 15m for securities, the newest page of bars of the period"),
       period: z.enum(PERIODS).default("3mo").describe("How far back from `end`"),
       end: z
         .string()
@@ -190,11 +189,7 @@ async function intradayBars(
   end: string | undefined,
   signal: AbortSignal,
 ): Promise<ToolAnswer<z.output<typeof INTRADAY>>> {
-  const answer = await history.intraday(
-    symbol,
-    { interval, start, ...(end ? { end } : {}), limit: CALLS.intradayBars },
-    { signal },
-  );
+  const answer = await history.intraday(symbol, { interval, start, ...(end ? { end } : {}) }, { signal });
   const { bars } = answer.data;
   const through = bars.at(-1)?.date ?? null;
   return {
@@ -277,8 +272,8 @@ async function referenceRates(
 /**
  * The dates a period covers, ending at `to` (both inclusive), so every provider answers the same
  * window: 5d is the 7 calendar days ending at `to`, months and years count back by calendar and start
- * the day after the date they count back to (a year is 365 or 366 days, as Tauric serves at most), ytd
- * starts on January 1 of `to`'s year.
+ * the day after the date they count back to (a year is 365 or 366 days), ytd starts on January 1 of
+ * `to`'s year.
  */
 export function windowOf(period: Period, to: string): { from: string; to: string } {
   if (period === "ytd") return { from: `${to.slice(0, 4)}-01-01`, to };

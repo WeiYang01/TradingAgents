@@ -43,9 +43,7 @@ export function quoteTool(quotes: Quotes) {
     description:
       "Latest quotes of up to 20 instruments at once: a listed security (price, day change, session state, " +
       "52-week range, market cap), a futures contract's front month, a currency pair, a crypto pair (24-hour " +
-      "change) or a price series. Securities: US tickers as they are (AAPL); listings on other exchanges as " +
-      "MIC:SYMBOL, e.g. Singapore XSES:D05 (DBS), XSES:C38U, Hong Kong XHKG:700, London XLON:VOD. Try such a " +
-      "key directly rather than giving up on a non-US company; a listing without a quote is said in errors.",
+      "change) or a price series. A listing without a quote is said in errors.",
     kind: "data",
     parallelSafe: true,
     input: z.object({
@@ -137,7 +135,7 @@ function compact(quote: Quote): Record<string, unknown> {
     previous_close: withDate(quote.previous_close),
     change: quote.change,
     change_percent: quote.change_percent,
-    change_basis: quote.change_basis,
+    change_from: quote.change_from,
     day: quote.day,
     range_52w: quote.range_52w,
     market_cap: quote.market_cap,
