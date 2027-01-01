@@ -252,7 +252,7 @@ export function yahooFundamentals(
 
   return {
     statements: {
-      statement: async (key, { statement, periodType, limit, after }, call) => {
+      statement: async (key, { statement, periodType, limit, cursor }, call) => {
         const found = await listing(key, call);
         const currency = found.financialCurrency ?? found.currency ?? null;
         const rows = await called(() =>
@@ -280,8 +280,8 @@ export function yahooFundamentals(
             return lines.length ? [{ period_end: end, lines }] : [];
           })
           .sort((a, b) => b.period_end.localeCompare(a.period_end))
-          .filter((period) => !after || period.period_end < after);
-        if (!periods.length && periodType === "quarterly" && !after) {
+          .filter((period) => !cursor || period.period_end < cursor);
+        if (!periods.length && periodType === "quarterly" && !cursor) {
           throw new DataError(
             "no_data",
             `Yahoo has no quarterly ${statement.replaceAll("_", " ")} for ${key}: it carries no half-year periods (how most Singapore companies report), and no quarterly cash flows even for quarterly reporters. Ask for annual periods`,
@@ -293,7 +293,7 @@ export function yahooFundamentals(
         return {
           instrument: instrumentOf(found),
           periods: shown,
-          succession: { registrants: [], stopsAt: [] },
+          registrants: [],
           next_cursor: more,
         };
       },
@@ -322,11 +322,13 @@ export function yahooFundamentals(
         // The last year's distributions by ex-date, in the listing's currency.
         const yearAgo = new Date(now().getTime() - 365 * 86_400_000);
         const trailing = history.dividends.filter((one) => one.date >= yearAgo);
-        const rate = trailing.length ? trailing.reduce((sum, one) => sum + one.amount, 0) : null;
+        // Rounded past float noise (0.58 + 0.47 is 1.0499999999999998).
+        const rate = trailing.length
+          ? Number(trailing.reduce((sum, one) => sum + one.amount, 0).toFixed(6))
+          : null;
         const value = (n: Num) => (finite(n) ? n : null);
         return {
           instrument: instrumentOf(found),
-          dataset_status: { refreshed_at: now().toISOString() },
           sector: profile.sector ?? null,
           industry: profile.industry ?? null,
           country: profile.country ?? null,
@@ -393,7 +395,6 @@ export function yahooFundamentals(
             action_type: "dividend",
             value: one.amount,
             unit: currency,
-            cash_basis: "split_adjusted",
             revised: false,
           })),
           ...history.splits.map((one) => ({
@@ -401,7 +402,6 @@ export function yahooFundamentals(
             action_type: "split",
             value: one.denominator ? one.numerator / one.denominator : null,
             unit: "ratio",
-            cash_basis: null,
             revised: false,
           })),
         ].sort((a, b) => b.ex_date.localeCompare(a.ex_date));

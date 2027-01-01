@@ -1,7 +1,8 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Instrument keys: a listed security by its ticker ("AAPL", "XNAS:AAPL") or a typed key naming its kind
+ * Instrument keys: a listed security by its ticker ("AAPL", "XNAS:AAPL"), a market index by Yahoo's spelling
+ * ("^STI", which indexes.ts lists and only Yahoo serves), or a typed key naming its kind
  * ("security:AAPL", "future:XNYM:CL", "fx:EURUSD", "crypto:BTC-USDT", "series:us.equity_index.sp500").
  * Capabilities take either; providers route by the kind and answer only the kinds they serve.
  */
@@ -29,7 +30,7 @@ export function parseInstrument(key: string): ParsedInstrument {
 
 /** What each kind's identifier looks like, as the API spells it once parsed. */
 const IDENTIFIERS: Record<InstrumentKind, RegExp> = {
-  security: /^([A-Z0-9]{2,6}:)?[A-Z0-9][A-Z0-9.-]{0,14}$/,
+  security: /^(([A-Z0-9]{2,6}:)?[A-Z0-9][A-Z0-9.-]{0,14}|\^[A-Z0-9]{1,10})$/,
   future: /^([A-Z0-9]{2,6}:)?[A-Z0-9]{1,6}$/,
   fx: /^[A-Z]{6}$/,
   crypto: /^[A-Z0-9]{1,15}-[A-Z0-9]{2,10}$/,

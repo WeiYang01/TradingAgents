@@ -11,6 +11,9 @@
  * Yahoo is said not to cover it. Prices are adjusted for splits and dividends by Yahoo's adjusted
  * close; a bar without one is left out, never shown unadjusted. An unfinished session is never
  * returned, and a session is final once a later one has a bar.
+ *
+ * Indexes: the few that indexes.ts lists ("^STI") are read by Yahoo's own spelling. They are price
+ * indexes, so their bars are as traded and say that their returns leave out dividends.
  */
 
 import YahooFinance from "yahoo-finance2";
@@ -18,6 +21,7 @@ import { addDays, errorText } from "../../contracts/index.js";
 import { REQUEST_MS } from "../../contracts/limits.js";
 import type { Call, DailyBar, DailyBars, DataProvider, Instrument, Quote } from "../capabilities.js";
 import { DataError } from "../errors.js";
+import { INDEX_PRICE_BASIS, INDEXES, indexOf } from "../indexes.js";
 import { parseInstrument } from "../instrument-key.js";
 import { type YahooFundamentalsClient, yahooFundamentals } from "./fundamentals.js";
 
@@ -121,7 +125,7 @@ export function yahooProvider(
     );
     if (!listing.venues.includes(answer.meta.exchangeName ?? ""))
       throw elsewhere(symbol, answer.meta.fullExchangeName);
-    return bars(answer, window, now());
+    return bars(answer, window, now(), listing.index);
   };
   const single = async (symbol: string, call?: Call): Promise<Quote> => {
     const listing = listingOf(symbol);
@@ -131,7 +135,7 @@ export function yahooProvider(
     // An empty answer is how Yahoo says it has no such listing.
     if (!answer) throw new DataError("no_data", `Yahoo has no quote for ${symbol}`, { source: NAME });
     if (!listing.venues.includes(answer.exchange ?? "")) throw elsewhere(symbol, answer.fullExchangeName);
-    return quote(answer);
+    return quote(answer, listing.index);
   };
   const fundamentals = yahooFundamentals(client as unknown as YahooFundamentalsClient, {
     spell: (mic, code) => VENUES[mic]?.spell(code),
@@ -214,12 +218,21 @@ export function answeredOrThrown(
   }) as typeof globalThis.fetch;
 }
 
-/** How Yahoo spells `symbol`, and the venues its listing may be on. */
-function listingOf(key: string): { yahoo: string; venues: readonly string[] } {
-  // Yahoo serves listed securities here; other kinds of instrument are another source's.
+/** How Yahoo spells `symbol`, the venues its listing may be on, and the index's name when it is one. */
+function listingOf(key: string): { yahoo: string; venues: readonly string[]; index?: string } {
+  // Yahoo serves listed securities and the indexes listed here; other kinds of instrument are another source's.
   const { kind, id: symbol } = parseInstrument(key);
   if (kind !== "security") {
     throw new DataError("unsupported", `Yahoo serves listed securities only, not ${key}`, { source: NAME });
+  }
+  const index = indexOf(symbol);
+  if (index) return { yahoo: index.key, venues: index.venues, index: index.name };
+  if (symbol.startsWith("^")) {
+    throw new DataError(
+      "unsupported",
+      `${symbol} is not an index read here (only ${Object.keys(INDEXES).join(", ")}); a US index is a series key such as series:us.equity_index.sp500`,
+      { source: NAME },
+    );
   }
   const [mic, code] = symbol.includes(":") ? (symbol.split(":", 2) as [string, string]) : [undefined, symbol];
   if (!mic) return { yahoo: us(code), venues: US };
@@ -264,27 +277,30 @@ const MINOR: Record<string, { currency: string; scale: number }> = {
   ILA: { currency: "ILS", scale: 0.01 },
 };
 
-function instrumentOf(raw: {
-  symbol: string;
-  longName?: string | undefined;
-  shortName?: string | undefined;
-  fullExchangeName?: string | undefined;
-  currency?: string | null | undefined;
-}): Instrument {
+function instrumentOf(
+  raw: {
+    symbol: string;
+    longName?: string | undefined;
+    shortName?: string | undefined;
+    fullExchangeName?: string | undefined;
+    currency?: string | null | undefined;
+  },
+  name?: string,
+): Instrument {
   const minor = raw.currency ? MINOR[raw.currency] : undefined;
   return {
     key: raw.symbol,
-    name: raw.longName ?? raw.shortName ?? raw.symbol,
+    name: name ?? raw.longName ?? raw.shortName ?? raw.symbol,
     venue: raw.fullExchangeName ?? null,
     currency: minor?.currency ?? raw.currency ?? null,
     ...(minor ? { price_scale: minor.scale } : {}),
   };
 }
 
-function quote(raw: YahooQuote): Quote {
+function quote(raw: YahooQuote, index?: string): Quote {
   const date = raw.regularMarketTime ? localDate(raw.regularMarketTime, raw.exchangeTimezoneName) : null;
   return {
-    instrument: instrumentOf(raw),
+    instrument: instrumentOf(raw, index),
     quote_kind: raw.marketState === "REGULAR" ? "last" : "last_close",
     price: raw.regularMarketPrice ?? null,
     price_basis: "as traded",
@@ -305,7 +321,12 @@ function quote(raw: YahooQuote): Quote {
   };
 }
 
-function bars(answer: YahooChart, { from, to }: { from: string; to: string }, now: Date): DailyBars {
+function bars(
+  answer: YahooChart,
+  { from, to }: { from: string; to: string },
+  now: Date,
+  index?: string,
+): DailyBars {
   const zone = answer.meta.exchangeTimezoneName;
   const sessionEnd = answer.meta.currentTradingPeriod?.regular?.end;
   const today = localDate(now, zone);
@@ -318,7 +339,9 @@ function bars(answer: YahooChart, { from, to }: { from: string; to: string }, no
   const shown: DailyBar[] = [];
   for (const { row, date } of all) {
     if (date < from || date > to) continue;
-    const { close, adjclose } = row;
+    const { close } = row;
+    // An index's level is its close as published; a security's close is adjusted.
+    const adjclose = index ? close : row.adjclose;
     if (!Number.isFinite(close) || !Number.isFinite(adjclose) || close === 0) {
       left++;
       continue;
@@ -339,8 +362,9 @@ function bars(answer: YahooChart, { from, to }: { from: string; to: string }, no
   }
   const first = answer.meta.firstTradeDate ? localDate(answer.meta.firstTradeDate, zone) : undefined;
   return {
-    instrument: instrumentOf(answer.meta),
-    price_basis: "split_dividend_adjusted",
+    instrument: instrumentOf(answer.meta, index),
+    // An index's bars are its published levels: no dividends are in them, which the basis says.
+    price_basis: index ? INDEX_PRICE_BASIS : "split_dividend_adjusted",
     bars: shown,
     coverage: {
       from: shown[0]?.date ?? null,
@@ -353,7 +377,15 @@ function bars(answer: YahooChart, { from, to }: { from: string; to: string }, no
   };
 }
 
+/** Each zone's date format, kept because making one costs far more than using it. */
+const DATES = new Map<string, Intl.DateTimeFormat>();
+
 /** The date of `instant` at the exchange (UTC when the zone is unknown). */
-function localDate(instant: Date, zone: string | undefined): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: zone ?? "UTC" }).format(instant);
+function localDate(instant: Date, zone = "UTC"): string {
+  let format = DATES.get(zone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-CA", { timeZone: zone });
+    DATES.set(zone, format);
+  }
+  return format.format(instant);
 }

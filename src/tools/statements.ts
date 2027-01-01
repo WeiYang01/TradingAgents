@@ -1,9 +1,6 @@
 // Copyright 2026 Tauric Research
 // SPDX-License-Identifier: Apache-2.0
-/**
- * Income statement, balance sheet or cash flow of one company: a US company's from its SEC filings, a
- * Singapore listing's from Yahoo's current figures (restated in place, not as filed).
- */
+/** Income statement, balance sheet or cash flow of one company, from its SEC filings. */
 import { z } from "zod";
 import { message } from "../contracts/index.js";
 import type { Statements } from "../data/capabilities.js";
@@ -12,15 +9,15 @@ import { referenceTo } from "./references.js";
 import { defineTool } from "./tool.js";
 import {
   amount,
-  companySymbol,
   fieldNotes,
+  filerNotes,
   fitting,
   instrumentLine,
   oneLine,
   provenanceOf,
   roomIn,
   shownOf,
-  successionNotes,
+  symbol,
 } from "./tool-text.js";
 
 const LINE = z.object({
@@ -59,31 +56,29 @@ export function statementsTool(statements: Statements) {
   return defineTool({
     name: "statements",
     description:
-      "One financial statement of a company, newest period first: a US-listed company's from its SEC filings, each " +
-      "value with the filing it comes from; a Singapore listing's (XSES:D05) from Yahoo's current figures, restated in " +
-      "place and not as filed: annual periods only, except quarters for the few quarterly reporters (banks). Up to 3 " +
-      `periods per call; page with \`after\`. Every line can be referenced, such as ${referenceTo("e4", "periods[0].lines")}. ` +
-      "For trailing twelve months, add the last four quarters with calc.",
+      "One financial statement of a US company from its SEC filings (an SGX one's from Yahoo), newest period first, each value with the " +
+      "filing it comes from. Up to 3 periods per call; page with `cursor`. Every line can be referenced, such as " +
+      `${referenceTo("e4", "periods[0].lines")}. For trailing twelve months, add the last four quarters with calc.`,
     kind: "data",
     parallelSafe: true,
     input: z.object({
-      symbol: companySymbol,
+      symbol,
       statement: z.enum(["income_statement", "balance_sheet", "cash_flow"]),
       period_type: z.enum(["quarterly", "annual"]).default("quarterly"),
       periods: z.number().int().min(1).max(3).default(3).describe("How many periods, newest first"),
-      after: z
+      cursor: z
         .string()
         .min(1)
         .optional()
         .describe("The cursor a previous call returned, for the next periods"),
     }),
     output: STATEMENT,
-    label: ({ symbol, statement, period_type, after }) =>
-      `${symbol} ${statement.replaceAll("_", " ")}, ${period_type}${after ? ", more" : ""}`,
-    async run({ symbol, statement, period_type, periods, after }, { signal }) {
+    label: ({ symbol, statement, period_type, cursor }) =>
+      `${symbol} ${statement.replaceAll("_", " ")}, ${period_type}${cursor ? ", more" : ""}`,
+    async run({ symbol, statement, period_type, periods, cursor }, { signal }) {
       const sourced = await statements.statement(
         symbol,
-        { statement, periodType: period_type, limit: periods, ...(after ? { after } : {}) },
+        { statement, periodType: period_type, limit: periods, ...(cursor ? { cursor } : {}) },
         { signal },
       );
       const answer = sourced.data;
@@ -113,7 +108,7 @@ export function statementsTool(statements: Statements) {
           for (const source of line.sources ?? []) {
             filings.set(
               source.accession,
-              `${source.form} ${source.accession} accepted ${source.accepted_at}${source.predecessor ? ` (predecessor CIK ${source.cik})` : ""}`,
+              `${source.form} ${source.accession}${source.accepted_at ? ` accepted ${source.accepted_at}` : ""}${source.predecessor ? ` (predecessor CIK ${source.cik})` : ""}`,
             );
           }
           const notes = fieldNotes(line.field_states);
@@ -147,7 +142,7 @@ export function statementsTool(statements: Statements) {
           instrument: instrumentLine(answer.instrument),
           statement,
           period_type,
-          succession: successionNotes(answer.succession),
+          succession: filerNotes(answer.registrants),
           periods: shown,
           next_cursor: answer.next_cursor ?? null,
           per_page: periods,
@@ -163,7 +158,7 @@ export function statementsTool(statements: Statements) {
         ...(answer.periods.length ? [] : ["No periods in this range."]),
       ];
       const more = answer.next_cursor
-        ? [`next periods: statements with after=${answer.next_cursor}, periods=${answer.per_page}`]
+        ? [`next periods: statements with cursor=${answer.next_cursor}, periods=${answer.per_page}`]
         : [];
       const blocks = answer.periods.map((period) => {
         const span = period.start ? `${period.start} to ${period.end}` : `at ${period.end}`;
