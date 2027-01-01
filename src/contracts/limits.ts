@@ -91,6 +91,13 @@ export const CONTEXT = {
   /** Characters per token when estimating a request before the model has measured one. */
   charsPerToken: 2,
   /**
+   * Characters per token for the system prompt and tool specs before the model has measured a
+   * request: prose and JSON schema, not market data. They tokenize at about 3.9 (o200k, cl100k) and
+   * 3.3 (Llama 2, Mistral v1); counting them at the data rate doubled them and left a 32k window no
+   * room for a follow-up question.
+   */
+  promptCharsPerToken: 3,
+  /**
    * Characters per token when counting what eliding saved from a measured request: as many as prose
    * takes, so the saving is never overstated.
    */
