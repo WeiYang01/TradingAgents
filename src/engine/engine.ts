@@ -434,7 +434,12 @@ export class Engine {
             const cited = (answer: string) => {
               const { sources, missing } = citationsOf(answer, (id) => this.evidence.get(id));
               // What the computations behind the answer say about it, said by the app, not the model.
-              const caveats = answerCaveats({ answer, question, records: this.evidence.of(turn) });
+              const caveats = answerCaveats({
+                answer,
+                question,
+                records: this.evidence.of(turn),
+                get: (id) => this.evidence.get(id),
+              });
               return {
                 ...(sources.length ? { sources } : {}),
                 ...(missing.length ? { missingCitations: missing } : {}),

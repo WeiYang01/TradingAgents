@@ -47,7 +47,13 @@ export const RISK_FREE_OR_LOCAL = z
   );
 
 /** A series as the compute reads it, with what its source says about it (its currency: null when unstated). */
-export type Prepared = PriceSeries & { notes: string[]; basis: string | null; currency: string | null };
+export type Prepared = PriceSeries & {
+  notes: string[];
+  basis: string | null;
+  currency: string | null;
+  /** The instrument's key when the series is a fetched result (its symbol or pair); null when given. */
+  key: string | null;
+};
 
 /**
  * A series the tools take, ready to compute: its closes (or rates), calendar and caveats. A series quoted
@@ -57,7 +63,16 @@ export function prepare(input: unknown, { levels = false }: { levels?: boolean }
   const given = GIVEN.safeParse(input);
   if (given.success) {
     const { label, dates, values, periods_per_year } = given.data;
-    return { label, dates, values, perYear: periods_per_year, notes: [], basis: null, currency: null };
+    return {
+      label,
+      dates,
+      values,
+      perYear: periods_per_year,
+      notes: [],
+      basis: null,
+      currency: null,
+      key: null,
+    };
   }
   // A referenced result labelled in the reference ({"ref": "e7", "label": "NVDA"}) is named by its label.
   const label = (input as { label?: unknown } | null)?.label;
@@ -87,6 +102,7 @@ export function prepare(input: unknown, { levels = false }: { levels?: boolean }
   const { pair, dates, basis, complete } = rates.data;
   return {
     label: pair,
+    key: pair,
     ...named,
     dates,
     values: rates.data.rates,
@@ -104,6 +120,7 @@ export function fromBars(bars: z.output<typeof BARS>): Prepared {
   const unsettled = dates.filter((_, i) => states[i]);
   return {
     label: symbol,
+    key: symbol,
     dates,
     values: closes,
     perYear: parseInstrument(symbol).kind === "crypto" ? 365 : 252,
@@ -134,29 +151,39 @@ export function basisNotes(sources: readonly Prepared[]): string[] {
     const [only] = bases;
     return only ? [`price basis, as the sources state it: ${only}`] : [];
   }
-  const withDividends = sources.filter((one) => carriesDividends(one.basis));
-  const without = sources.filter((one) => excludesDividends(one.basis));
-  if (withDividends.length && without.length) {
-    const names = (list: readonly Prepared[]) => list.map((one) => one.label).join(", ");
-    return [
-      `${MIXED_BASIS}: ${names(withDividends)} include${withDividends.length === 1 ? "s" : ""} dividends and ` +
-        `${names(without)} ${without.length === 1 ? "does" : "do"} not, so the comparison favours ` +
-        `${names(withDividends)} by roughly the dividend yield of ${names(without)}; ` +
-        "compare against a total-return series (for the Straits Times Index, the STI ETF XSES:ES3)",
-    ];
-  }
+  // Named by their keys, not their labels, so the same mismatch reads the same in every call.
+  const name = (one: Prepared) => one.key ?? one.label;
+  const withDividends = sources.filter((one) => carriesDividends(one.basis)).map(name);
+  const without = sources.filter((one) => excludesDividends(one.basis)).map(name);
+  if (withDividends.length && without.length) return [dividendMismatch(withDividends, without)];
   return [
     `${MIXED_BASIS}: the series are stated on different bases (${sources.map((one) => `${one.label} ${one.basis ?? "not stated"}`).join("; ")})`,
   ];
 }
 
+/**
+ * That series whose returns carry dividends are compared with series whose returns leave them out, and
+ * which way that pushes the comparison. The names are sorted, so the same sets read the same.
+ */
+export function dividendMismatch(withDividends: readonly string[], without: readonly string[]): string {
+  const list = (names: readonly string[]) => [...new Set(names)].sort().join(", ");
+  const some = new Set(withDividends).size;
+  const others = new Set(without).size;
+  return (
+    `${MIXED_BASIS}: ${list(withDividends)} include${some === 1 ? "s" : ""} dividends and ` +
+    `${list(without)} ${others === 1 ? "does" : "do"} not, so the comparison favours ` +
+    `${list(withDividends)} by roughly the dividend yield of ${list(without)}; ` +
+    "compare against a total-return series (for the Straits Times Index, the STI ETF XSES:ES3)"
+  );
+}
+
 /** A basis that carries dividends in its returns (split_dividend_adjusted, total return). */
-function carriesDividends(basis: string | null): boolean {
+export function carriesDividends(basis: string | null): boolean {
   return basis !== null && /dividend_adjusted|total[ _]return/i.test(basis);
 }
 
 /** A basis whose returns leave dividends out (a price index, unadjusted closes). */
-function excludesDividends(basis: string | null): boolean {
+export function excludesDividends(basis: string | null): boolean {
   return (
     basis !== null && !carriesDividends(basis) && /exclude dividends|^unadjusted|price[ _]only/i.test(basis)
   );
