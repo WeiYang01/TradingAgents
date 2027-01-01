@@ -56,7 +56,7 @@ export function statementsTool(statements: Statements) {
   return defineTool({
     name: "statements",
     description:
-      "One financial statement of a US-listed company from its SEC filings, newest period first, each value with the " +
+      "One financial statement of a US company from its SEC filings (an SGX one's from Yahoo), newest period first, each value with the " +
       "filing it comes from. Up to 3 periods per call; page with `cursor`. Every line can be referenced, such as " +
       `${referenceTo("e4", "periods[0].lines")}. For trailing twelve months, add the last four quarters with calc.`,
     kind: "data",
@@ -125,7 +125,10 @@ export function statementsTool(statements: Statements) {
           start: period.lines.find((line) => line.period_start)?.period_start ?? null,
           end: period.period_end,
           label: labelOf(period.period_end),
-          filings: [...filings.values()],
+          // A source with no filings behind its values (Yahoo) is named instead, with what its figures are.
+          filings: filings.size
+            ? [...filings.values()]
+            : [`${sourced.source}'s current figures, restated in place, not as filed`],
           from_annual_report:
             period_type === "quarterly" &&
             sources.length > 0 &&
