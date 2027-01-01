@@ -36,6 +36,16 @@ export const RISK_FREE = z
     "The risk-free rate in percent a year (4.5 is 4.5%), such as a Treasury bill yield; 0 by default",
   );
 
+/** A risk-free rate for returns_risk and beta: left out, SGD series take MAS's 6-month T-bill. */
+export const RISK_FREE_OR_LOCAL = z
+  .number()
+  .min(0)
+  .max(20)
+  .optional()
+  .describe(
+    "Percent a year (4.5 is 4.5%); leave out unless the user gives one: SGD then takes MAS's 6-month T-bill, else 0",
+  );
+
 /** A series as the compute reads it, with what its source says about it (its currency: null when unstated). */
 export type Prepared = PriceSeries & { notes: string[]; basis: string | null; currency: string | null };
 
@@ -124,9 +134,73 @@ export function basisNotes(sources: readonly Prepared[]): string[] {
     const [only] = bases;
     return only ? [`price basis, as the sources state it: ${only}`] : [];
   }
+  const withDividends = sources.filter((one) => carriesDividends(one.basis));
+  const without = sources.filter((one) => excludesDividends(one.basis));
+  if (withDividends.length && without.length) {
+    const names = (list: readonly Prepared[]) => list.map((one) => one.label).join(", ");
+    return [
+      `${MIXED_BASIS}: ${names(withDividends)} include${withDividends.length === 1 ? "s" : ""} dividends and ` +
+        `${names(without)} ${without.length === 1 ? "does" : "do"} not, so the comparison favours ` +
+        `${names(withDividends)} by roughly the dividend yield of ${names(without)}; ` +
+        "compare against a total-return series (for the Straits Times Index, the STI ETF XSES:ES3)",
+    ];
+  }
   return [
-    `the series are stated on different bases (${sources.map((one) => `${one.label} ${one.basis ?? "not stated"}`).join("; ")})`,
+    `${MIXED_BASIS}: the series are stated on different bases (${sources.map((one) => `${one.label} ${one.basis ?? "not stated"}`).join("; ")})`,
   ];
+}
+
+/** A basis that carries dividends in its returns (split_dividend_adjusted, total return). */
+function carriesDividends(basis: string | null): boolean {
+  return basis !== null && /dividend_adjusted|total[ _]return/i.test(basis);
+}
+
+/** A basis whose returns leave dividends out (a price index, unadjusted closes). */
+function excludesDividends(basis: string | null): boolean {
+  return (
+    basis !== null && !carriesDividends(basis) && /exclude dividends|^unadjusted|price[ _]only/i.test(basis)
+  );
+}
+
+/** How a note on series of different bases begins; the app repeats such a note under the answer. */
+export const MIXED_BASIS = "returns are not like for like";
+
+/** The risk-free rate a computation used, and where it came from, as the payload and the answer state it. */
+export type RiskFree = { pct: number; source: string };
+
+/**
+ * The latest risk-free yield for a currency on or before `asOf`, with its source and date; undefined when
+ * the currency has none or it cannot be read.
+ */
+export type RiskFreeRates = (
+  currency: string,
+  asOf: string,
+  signal: AbortSignal,
+) => Promise<{ pct: number; source: string } | undefined>;
+
+/**
+ * The rate to use: the one given, else the currency's own risk-free yield when every series is in one
+ * currency that has one, else 0. A yield that cannot be read falls back to 0, and the source says so.
+ */
+export async function riskFreeFor(
+  given: number | undefined,
+  sources: readonly Prepared[],
+  asOf: string | undefined,
+  rates: RiskFreeRates | undefined,
+  signal: AbortSignal,
+): Promise<RiskFree> {
+  if (given !== undefined) return { pct: given, source: "as given" };
+  const currencies = new Set(sources.map((one) => one.currency));
+  const [only] = currencies;
+  if (currencies.size !== 1 || !only || !rates || !asOf) return { pct: 0, source: "none given" };
+  try {
+    const rate = await rates(only, asOf, signal);
+    if (rate) return rate;
+    return { pct: 0, source: "none given" };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return { pct: 0, source: `none given, and the ${only} risk-free yield could not be read` };
+  }
 }
 
 /**

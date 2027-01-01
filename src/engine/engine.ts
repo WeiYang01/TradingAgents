@@ -35,6 +35,7 @@ import { withinTurn } from "../data/request-scope.js";
 import { citationsOf, type EvidenceRecord, EvidenceStore } from "../tools/evidence-store.js";
 import { type Tool, ToolRegistry } from "../tools/index.js";
 import { calendarContext } from "./calendar.js";
+import { answerCaveats } from "./caveats.js";
 import { compact, compactionPlan, turnsOf } from "./compaction.js";
 import { type RunRecord, type Skill, TurnRuntime } from "./delegation.js";
 import type { Memory } from "./memory.js";
@@ -432,9 +433,12 @@ export class Engine {
             // The answer's citations, numbered for people; ids that name no record are kept apart.
             const cited = (answer: string) => {
               const { sources, missing } = citationsOf(answer, (id) => this.evidence.get(id));
+              // What the computations behind the answer say about it, said by the app, not the model.
+              const caveats = answerCaveats({ answer, question, records: this.evidence.of(turn) });
               return {
                 ...(sources.length ? { sources } : {}),
                 ...(missing.length ? { missingCitations: missing } : {}),
+                ...(caveats.length ? { caveats } : {}),
               };
             };
             switch (result.status) {

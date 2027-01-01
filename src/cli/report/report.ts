@@ -22,6 +22,8 @@ export type Report = {
   parts: Part[];
   /** Each cited source as one line: "[1] price_history AAPL, 1y (Tauric, as of 2026-11-19)". */
   sources: string[];
+  /** What the computations behind the answer say about it, said under it. */
+  caveats?: string[];
 };
 
 /**
@@ -50,6 +52,7 @@ export function lastReport(
     version: printable(version),
     parts: titled ? rest : parts,
     sources: last.sources.map((source) => printable(sourceLine(source))),
+    ...(last.caveats?.length ? { caveats: last.caveats.map(printable) } : {}),
   };
 }
 

@@ -8,7 +8,16 @@ import { z } from "zod";
 import { type Relative, type Risk, relativeOf, riskOf } from "../compute/risk.js";
 import { hint } from "./preview.js";
 import { referenceTo } from "./references.js";
-import { basisNotes, labelOf, prepare, RISK_FREE, SERIES } from "./series.js";
+import {
+  basisNotes,
+  labelOf,
+  MIXED_BASIS,
+  prepare,
+  RISK_FREE_OR_LOCAL,
+  type RiskFreeRates,
+  riskFreeFor,
+  SERIES,
+} from "./series.js";
 import { defineTool, ToolRefusalError } from "./tool.js";
 
 const FAILED = z.object({ label: z.string(), error: z.string() });
@@ -16,6 +25,8 @@ const FAILED = z.object({ label: z.string(), error: z.string() });
 /** The figures of each series, or why one has none. */
 const RISKS = z.object({
   risk_free_annual_pct: z.number(),
+  /** Where the rate came from: as given, a yield and its date, or none (0). */
+  risk_free_source: z.string().optional(),
   /** What the sources say about the series together: the price basis they share, or each one's. */
   notes: z.array(z.string()),
   results: z.array(
@@ -26,7 +37,7 @@ const RISKS = z.object({
   ),
 });
 
-export function returnsRiskTool() {
+export function returnsRiskTool(rates?: RiskFreeRates) {
   return defineTool({
     name: "returns_risk",
     description:
@@ -37,7 +48,7 @@ export function returnsRiskTool() {
       "Several series are compared side by side.",
     kind: "compute",
     parallelSafe: true,
-    input: z.object({ series: z.array(SERIES).min(1).max(10), risk_free_annual_pct: RISK_FREE }),
+    input: z.object({ series: z.array(SERIES).min(1).max(10), risk_free_annual_pct: RISK_FREE_OR_LOCAL }),
     output: RISKS,
     // One row a series: its return, volatility, deepest drawdown and Sharpe ratio.
     preview: [
@@ -55,8 +66,10 @@ export function returnsRiskTool() {
       }),
     ],
     label: ({ series }) => series.map((one) => labelOf(one)).join(", "),
-    async run({ series, risk_free_annual_pct }) {
+    async run({ series, risk_free_annual_pct: given }, { signal }) {
       const sources = series.map((one) => prepare(one));
+      const rf = await riskFreeFor(given, sources, lastDate(sources), rates, signal);
+      const risk_free_annual_pct = rf.pct;
       const results = sources.map((prepared) => {
         const risk = riskOf(prepared, risk_free_annual_pct);
         return "error" in risk
@@ -65,7 +78,7 @@ export function returnsRiskTool() {
       });
       const to = latestComputed(results);
       return {
-        payload: { risk_free_annual_pct, notes: basisNotes(sources), results },
+        payload: { risk_free_annual_pct, risk_free_source: rf.source, notes: basisNotes(sources), results },
         provenance: { source: "computed", syncs: true, ...(to ? { as_of: to } : {}) },
         summary: results
           .map((result) =>
@@ -76,19 +89,23 @@ export function returnsRiskTool() {
           .join("; "),
       };
     },
-    render: ({ risk_free_annual_pct, notes, results }) =>
-      seriesLines(results, notes, (result) => riskLines(result, risk_free_annual_pct)),
+    render: ({ risk_free_annual_pct, risk_free_source, notes, results }) =>
+      seriesLines(results, notes, risk_free_annual_pct, risk_free_source, (result) =>
+        riskLines(result, risk_free_annual_pct),
+      ),
   });
 }
 
 const BETAS = z.object({
   risk_free_annual_pct: z.number(),
+  /** Where the rate came from: as given, a yield and its date, or none (0). */
+  risk_free_source: z.string().optional(),
   /** What the sources say about the series together: the price basis they share, or each one's. */
   notes: z.array(z.string()),
   results: z.array(z.union([z.custom<Relative>((v) => !!v && typeof v === "object" && "beta" in v), FAILED])),
 });
 
-export function betaTool() {
+export function betaTool(rates?: RiskFreeRates) {
   return defineTool({
     name: "beta",
     description:
@@ -101,7 +118,7 @@ export function betaTool() {
     input: z.object({
       benchmark: SERIES,
       assets: z.array(SERIES).min(1).max(9),
-      risk_free_annual_pct: RISK_FREE,
+      risk_free_annual_pct: RISK_FREE_OR_LOCAL,
     }),
     output: BETAS,
     // One row an asset: its beta and correlation against the benchmark the call's row names.
@@ -115,9 +132,11 @@ export function betaTool() {
     ],
     label: ({ benchmark, assets }) =>
       `${assets.map((one) => labelOf(one)).join(", ")} vs ${labelOf(benchmark)}`,
-    async run({ benchmark, assets, risk_free_annual_pct }) {
+    async run({ benchmark, assets, risk_free_annual_pct: given }, { signal }) {
       const base = prepare(benchmark);
       const sources = assets.map((one) => prepare(one));
+      const rf = await riskFreeFor(given, [...sources, base], lastDate([...sources, base]), rates, signal);
+      const risk_free_annual_pct = rf.pct;
       const results = sources.map((asset) => {
         const relative = relativeOf(asset, base, risk_free_annual_pct);
         if ("error" in relative) return { label: asset.label, error: relative.error };
@@ -125,7 +144,12 @@ export function betaTool() {
       });
       const to = latestComputed(results);
       return {
-        payload: { risk_free_annual_pct, notes: basisNotes([...sources, base]), results },
+        payload: {
+          risk_free_annual_pct,
+          risk_free_source: rf.source,
+          notes: basisNotes([...sources, base]),
+          results,
+        },
         provenance: { source: "computed", syncs: true, ...(to ? { as_of: to } : {}) },
         summary: results
           .map((result) =>
@@ -136,8 +160,10 @@ export function betaTool() {
           .join("; "),
       };
     },
-    render: ({ risk_free_annual_pct, notes, results }) =>
-      seriesLines(results, notes, (result) => relativeLines(result, risk_free_annual_pct)),
+    render: ({ risk_free_annual_pct, risk_free_source, notes, results }) =>
+      seriesLines(results, notes, risk_free_annual_pct, risk_free_source, (result) =>
+        relativeLines(result, risk_free_annual_pct),
+      ),
   });
 }
 
@@ -154,18 +180,34 @@ function latestComputed(
     .at(-1);
 }
 
-/** Each series' lines, one failed said in a line of its own, then the notes on them together. */
+/**
+ * Each series' lines, one failed said in a line of its own, then the notes on them together. A note that
+ * the series are not like for like comes first, and the risk-free rate used is said, so neither is missed.
+ */
 function seriesLines<R extends object>(
   results: readonly (R | { label: string; error: string })[],
   notes: readonly string[],
+  riskFree: number,
+  riskFreeSource: string | undefined,
   lines: (result: R) => string[],
 ): string[] {
+  const first = notes.filter((note) => note.startsWith(MIXED_BASIS));
   return [
+    ...first.map((note) => `WARNING: ${note}`),
+    ...(riskFreeSource ? [`risk-free rate used: ${riskFree}% a year (${riskFreeSource})`] : []),
     ...results.flatMap((result) =>
       "error" in result ? [`${result.label}: not computed (${result.error})`] : lines(result as R),
     ),
-    ...notes.map((note) => `- note: ${note}`),
+    ...notes.filter((note) => !first.includes(note)).map((note) => `- note: ${note}`),
   ];
+}
+
+/** The last date any of the series reaches: the day a risk-free yield is read for. */
+function lastDate(sources: readonly { dates: readonly string[] }[]): string | undefined {
+  return sources
+    .flatMap((one) => one.dates.slice(-1))
+    .sort()
+    .at(-1);
 }
 
 const signed = (value: number) => `${value > 0 ? "+" : ""}${value}%`;

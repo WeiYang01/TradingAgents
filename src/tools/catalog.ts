@@ -20,6 +20,7 @@ import { priceHistoryTool } from "./price-history.js";
 import { quoteTool } from "./quote.js";
 import { betaTool, returnsRiskTool } from "./risk.js";
 import { screenTool } from "./screen.js";
+import type { RiskFreeRates } from "./series.js";
 import { statementsTool } from "./statements.js";
 import { tauricViewTool } from "./tauric-view.js";
 import { technicalsTool } from "./technicals.js";
@@ -87,12 +88,12 @@ export function dataTools(data: Capabilities, clock: Clock): [Capability, Tool][
 }
 
 /** The compute tools: arithmetic and statistics over values and recorded results, read from no source. */
-export function computeTools(): Tool[] {
+export function computeTools(rates?: RiskFreeRates): Tool[] {
   return [
     calcTool(),
     correlationTool(),
-    returnsRiskTool(),
-    betaTool(),
+    returnsRiskTool(rates),
+    betaTool(rates),
     portfolioRiskTool(),
     optimizePortfolioTool(),
     indicatorsTool(),

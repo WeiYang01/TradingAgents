@@ -83,6 +83,7 @@ export function uncovered(report: Report): number {
     report.question,
     ...report.added,
     ...report.sources,
+    ...(report.caveats ?? []),
     ...partTexts(report.parts),
   ];
   let count = 0;
@@ -376,6 +377,20 @@ export async function reportPdf(report: Report): Promise<Uint8Array> {
   }
 
   draw(report.parts, left, width, INK);
+
+  // What the computations behind the answer say about it, whatever the answer wrote.
+  if (report.caveats?.length) {
+    room(SMALL * 4);
+    doc.y += 8;
+    doc
+      .font("bold")
+      .fontSize(10)
+      .fillColor(INK)
+      .text(message("report.caveats"), left, doc.y, { width, features: FEATURES });
+    doc.y += 4;
+    for (const caveat of report.caveats) paragraph([{ text: caveat }], left, width, SMALL, INK);
+    doc.y += 4;
+  }
 
   if (report.sources.length) {
     room(SMALL * 6);

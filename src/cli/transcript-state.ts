@@ -95,6 +95,8 @@ export type Answered = {
   plan?: true;
   answer: string;
   sources: Source[];
+  /** What the computations behind the answer say about it, said by the app under it. */
+  caveats?: string[];
   model?: string;
   at: string;
 };
@@ -1072,9 +1074,13 @@ export function reduceTranscript(
           ? { id: `${id}:answer`, kind: "message", text: numberCitations(event.answer, sources) }
           : undefined,
       );
-      const ended = sources.length
-        ? push(answered, { id: `${id}:sources`, kind: "sources", sources })
-        : answered;
+      // What the computations behind the answer say about it, under the answer and before what it cited.
+      const caveats = event.answer.trim() !== "" && !state.turn.asked ? (event.caveats ?? []) : [];
+      const noted = caveats.reduce(
+        (so, text, i) => push(so, { id: `${id}:caveat${i}`, kind: "notice", level: "warn", text }),
+        answered,
+      );
+      const ended = sources.length ? push(noted, { id: `${id}:sources`, kind: "sources", sources }) : noted;
       // The plan as it stood at the end: the steps done of all. An answer written finishes the step under
       // way (the answer is written after the plan's last update). Skipped steps were decided against: they
       // count neither way.
@@ -1098,6 +1104,7 @@ export function reduceTranscript(
             ...(state.turn.plan ? { plan: true as const } : {}),
             answer: numberCitations(event.answer, sources),
             sources,
+            ...(caveats.length ? { caveats } : {}),
             ...(state.status.model ? { model: state.status.model } : {}),
             at: envelope.ts,
           },

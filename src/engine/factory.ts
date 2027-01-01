@@ -18,7 +18,7 @@ import {
   type RouteName,
 } from "../contracts/index.js";
 import { DEFAULT_LIMITS, type Limits, MODEL, SYNC } from "../contracts/limits.js";
-import type { Capability, DailyBars, PriceHistory } from "../data/capabilities.js";
+import type { Capability, DailyBars, MacroSeries, PriceHistory } from "../data/capabilities.js";
 import { DataError } from "../data/errors.js";
 import { masProvider } from "../data/mas/provider.js";
 import { PolymarketClient } from "../data/polymarket/client.js";
@@ -35,6 +35,7 @@ import { type ProviderDeps, providerOf } from "../models/providers.js";
 import { computeTools, dataTools } from "../tools/catalog.js";
 import type { EvidenceStore } from "../tools/evidence-store.js";
 import { evidenceTool, ToolRegistry } from "../tools/index.js";
+import type { RiskFreeRates } from "../tools/series.js";
 import { Engine, type RestoredState } from "./engine.js";
 import { Memory } from "./memory.js";
 import type { ClosesSource } from "./settlement.js";
@@ -232,7 +233,9 @@ export function createEngine(settings: EngineSettings): Engine {
     signUpNudge: Boolean(keyFix),
     registry,
     core: (() => {
-      const compute = computeTools();
+      const compute = computeTools(
+        served.has("macroSeries") ? singaporeRiskFree(data.macroSeries) : undefined,
+      );
       return [...compute, evidenceTool([...tools, ...compute])];
     })(),
     main,
@@ -371,4 +374,20 @@ export function tauricSessions(apiKey: string, fetchImpl?: typeof globalThis.fet
 export function chatgptAuth(path: string | undefined, fetchImpl?: typeof globalThis.fetch): ChatGPTAuth {
   if (!path) throw new Error("a ChatGPT sign-in needs the path of its file");
   return new ChatGPTAuth({ path, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+}
+
+/**
+ * The risk-free yield returns_risk and beta take for SGD series when none is given: MAS's 6-month T-bill
+ * on or before the series' last day. Other currencies have none here, so they stay at 0.
+ */
+function singaporeRiskFree(macro: MacroSeries): RiskFreeRates {
+  return async (currency, asOf, signal) => {
+    if (currency !== "SGD") return undefined;
+    // The page is a scrape: a slow one falls back to 0 rather than holding the computation.
+    const bounded = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+    const answer = await macro.observations("sg.mas.tbill_6m", { limit: 1, end: asOf }, { signal: bounded });
+    const last = answer.data.observations.at(-1);
+    if (!last || typeof last.value !== "number") return undefined;
+    return { pct: last.value, source: `MAS 6-month T-bill yield on ${last.period.start}` };
+  };
 }

@@ -206,6 +206,7 @@ event odds from Polymarket; the rest is not available.
   "report.question": () => "Question",
   "report.added": () => "Added while planning",
   "report.sources": () => "Sources",
+  "report.caveats": () => "Caveats",
   "report.written": ({ at }: { at: string }) => `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`,
   "report.page": ({ page, count }: { page: number; count: number }) => `Page ${page} of ${count}`,
   "app.mode": ({ mode }: { mode: "auto" | "plan" }) => `${mode} mode`,
